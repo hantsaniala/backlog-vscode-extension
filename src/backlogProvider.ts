@@ -35,7 +35,8 @@ function statusIcon(status: Status): vscode.ThemeIcon {
     case "todo":
       return new vscode.ThemeIcon("circle-outline");
     case "in-progress":
-      return new vscode.ThemeIcon("loading");
+      // Not "loading": VS Code always spins that codicon, so the group looked stuck loading.
+      return new vscode.ThemeIcon("play-circle");
     case "review":
       return new vscode.ThemeIcon("eye");
     case "on-hold":
