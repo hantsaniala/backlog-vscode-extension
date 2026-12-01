@@ -301,6 +301,42 @@ describe("external projects", () => {
     }
   });
 
+  test("reads the legacy project.md format without rewriting it", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "backlog-ext-"));
+    try {
+      const app = path.join(tmp, "app", ".backlog");
+      const be = path.join(tmp, "backend", ".backlog");
+      fs.mkdirSync(path.join(app, "tasks"), { recursive: true });
+      fs.mkdirSync(path.join(be, "tasks"), { recursive: true });
+      const legacy = `---\nid: "hoento-app"\nname: "App"\nexternal_projects:\n  backend:\n    repo: "github.com/x/backend"\n    backlog: "../backend/.backlog/"\n---\nbody\n`;
+      fs.writeFileSync(path.join(app, "project.md"), legacy);
+      for (const id of ["APP-TASK-001", "APP-TASK-002", "HOE-TASK-001"]) {
+        fs.writeFileSync(
+          path.join(app, "tasks", `${id}.md`),
+          `---\nid: "${id}"\nstatus: "todo"\n---\n`
+        );
+      }
+      fs.writeFileSync(path.join(be, "project.md"), `---\nid: "hoento-backend"\nname: "BE"\n---\n`);
+      fs.writeFileSync(
+        path.join(be, "tasks", "BE-TASK-001.md"),
+        `---\nid: "BE-TASK-001"\nstatus: "todo"\n---\n`
+      );
+
+      const backlog = loadBacklog(app);
+      expect(backlog.current.config).toEqual({
+        project_id: "APP",
+        name: "App",
+        external_projects: { BE: "../backend/.backlog" },
+      });
+      expect(backlog.externals.map((s) => s.config.project_id)).toEqual(["BE"]);
+      expect(backlog.allTasks.map((t) => t.id)).toContain("BE-TASK-001");
+      // Display only: the extension never writes to .backlog.
+      expect(fs.readFileSync(path.join(app, "project.md"), "utf8")).toBe(legacy);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   test("skips externals pointing back at the current project", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "backlog-ext-"));
     try {

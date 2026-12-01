@@ -49,6 +49,10 @@ Mirrors the `backlog` repo's model exactly (`model/task.go`, `model/backlog.go`)
 └── sprints/          # one markdown file per sprint
 ```
 
+The legacy `project.md` format (`id:` plus `external_projects: {name: {repo, backlog}}`)
+is also read: the project prefix is derived from task filenames, as the `backlog`
+CLI does. Unlike the CLI, the extension does not rewrite the file.
+
 A task file is YAML frontmatter between `---` separators plus a markdown body:
 
 ```markdown
