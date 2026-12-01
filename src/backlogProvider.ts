@@ -15,6 +15,7 @@ import {
   STATUS_ORDER,
   Status,
   Task,
+  labelOf,
 } from "./types";
 
 export type NodeKind = "status" | "task" | "epic" | "epicGroup" | "sprint" | "sprintGroup" | "dashboard";
@@ -307,7 +308,7 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
           nodes.push({
             kind: "epic",
             label: `${epic.id} · ${epic.name}`,
-            description: `${children.length} task${children.length === 1 ? "" : "s"} · ${STATUS_LABELS[epic.status]}`,
+            description: `${children.length} task${children.length === 1 ? "" : "s"} · ${labelOf(STATUS_LABELS, epic.status)}`,
             tooltip: epic.name,
             // Clone with filtered children so the tree shows only matches while
             // the detail panel still sees the epic's full task list.

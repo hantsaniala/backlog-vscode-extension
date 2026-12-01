@@ -22,7 +22,8 @@ import {
   tasksByStatus,
   validStoryPoints,
 } from "../parser";
-import { renderDashboardHtml } from "../dashboard";
+import { escapeHtml, renderDashboardHtml } from "../dashboard";
+import { labelOf, STATUS_LABELS } from "../types";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(here, "fixtures", "sample-backlog");
@@ -433,5 +434,19 @@ describe("demo backlog", () => {
     expect(tasks.map((t) => t.id)).toContain("BE-TASK-001");
     expect(demo.allEpics.get("DEMO-EPIC-003")?.children).toEqual([]);
     expect(demo.current.sprints).toHaveLength(3);
+  });
+});
+
+describe("values outside the known set", () => {
+  test("labelOf shows unknown values as written instead of undefined", () => {
+    expect(labelOf(STATUS_LABELS, "in-progress")).toBe("In Progress");
+    expect(labelOf(STATUS_LABELS, "planned")).toBe("planned");
+    expect(labelOf(STATUS_LABELS, undefined)).toBe("—");
+  });
+
+  test("escapeHtml accepts non-string frontmatter values", () => {
+    expect(escapeHtml(undefined)).toBe("");
+    expect(escapeHtml(123)).toBe("123");
+    expect(escapeHtml("<b>")).toBe("&lt;b&gt;");
   });
 });

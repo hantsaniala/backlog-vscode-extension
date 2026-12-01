@@ -10,6 +10,7 @@ import {
   STATUS_LABELS,
   Task,
   TYPE_LABELS,
+  labelOf,
 } from "./types";
 
 export interface DetailField {
@@ -45,9 +46,9 @@ export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): D
   if ("summary" in item) {
     const task = item as Task;
     const fields: DetailField[] = [
-      { label: "Status", value: STATUS_LABELS[task.status] },
-      { label: "Type", value: TYPE_LABELS[task.type] },
-      { label: "Priority", value: PRIORITY_LABELS[task.priority] },
+      { label: "Status", value: labelOf(STATUS_LABELS, task.status) },
+      { label: "Type", value: labelOf(TYPE_LABELS, task.type) },
+      { label: "Priority", value: labelOf(PRIORITY_LABELS, task.priority) },
     ];
     if (task.type === "bug" && task.severity) {
       fields.push({ label: "Severity", value: task.severity });
@@ -76,9 +77,9 @@ export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): D
       kind: "task",
       id: task.id,
       title: task.summary || task.id,
-      statusBadge: STATUS_LABELS[task.status],
-      typeBadge: TYPE_LABELS[task.type],
-      priority: PRIORITY_LABELS[task.priority],
+      statusBadge: labelOf(STATUS_LABELS, task.status),
+      typeBadge: labelOf(TYPE_LABELS, task.type),
+      priority: labelOf(PRIORITY_LABELS, task.priority),
       severity: task.severity ?? null,
       summary: task.summary,
       description: task.description,
@@ -123,17 +124,17 @@ export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): D
     kind: "epic",
     id: epic.id,
     title: epic.name || epic.id,
-    statusBadge: STATUS_LABELS[epic.status],
+    statusBadge: labelOf(STATUS_LABELS, epic.status),
     typeBadge: "Epic",
-    priority: PRIORITY_LABELS[epic.priority],
+    priority: labelOf(PRIORITY_LABELS, epic.priority),
     summary: epic.name,
     description: epic.body,
     acceptanceCriteria: "",
     labels: epic.labels,
     components: [],
     fields: [
-      { label: "Status", value: STATUS_LABELS[epic.status] },
-      { label: "Priority", value: PRIORITY_LABELS[epic.priority] },
+      { label: "Status", value: labelOf(STATUS_LABELS, epic.status) },
+      { label: "Priority", value: labelOf(PRIORITY_LABELS, epic.priority) },
       { label: "Tasks", value: String(epic.children.length) },
       { label: "Stories", value: String(storyCount) },
       { label: "Due date", value: epic.due_date ?? "—" },

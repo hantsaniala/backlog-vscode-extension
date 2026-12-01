@@ -17,8 +17,9 @@ import {
 } from "./types";
 import { statusCounts } from "./parser";
 
-export function escapeHtml(value: string): string {
-  return value
+export function escapeHtml(value: unknown): string {
+  // Coerced: frontmatter can hold numbers, nulls or other non-string values.
+  return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
