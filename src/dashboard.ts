@@ -17,6 +17,7 @@ import {
 } from "./types";
 import { marked } from "marked";
 
+import { epicProgress } from "./grouping";
 import { statusCounts } from "./parser";
 
 export function escapeHtml(value: unknown): string {
@@ -72,7 +73,7 @@ export function sprintPoints(tasks: Task[], sprint: Sprint): { total: number; co
   return { total, completed };
 }
 
-const STATUS_COLORS: Record<string, string> = {
+export const STATUS_COLORS: Record<string, string> = {
   todo: "#3794ff",
   "in-progress": "#cca700",
   review: "#b180d7",
@@ -86,7 +87,7 @@ const PRIORITY_COLORS: Record<string, string> = {
   medium: "#3794ff",
   low: "#8b949e",
 };
-const TYPE_COLORS: Partial<Record<TaskType, string>> = {
+export const TYPE_COLORS: Partial<Record<TaskType, string>> = {
   bug: "#f14c4c",
   story: "#b180d7",
   task: "#3794ff",
@@ -165,8 +166,11 @@ export function renderDashboardHtml(
     .join("");
   const epicRows = [...backlog.allEpics.values()]
     .map((ep) => {
+      // Bar width counts each task's own progress (subtasks, ticked criteria); the text keeps done/total.
       const done = ep.children.filter((t) => t.status === "done").length;
-      return `<button class="row" data-id="${escapeHtml(ep.id)}"><span class="row-title"><span class="id">${escapeHtml(ep.id)}</span> ${escapeHtml(ep.name)}</span>${progress(done, ep.children.length)}</button>`;
+      const pct = Math.round((epicProgress(ep, tasks) ?? 0) * 100);
+      const bar = `<span class="bar-track"><span class="bar-fill" style="width:${pct}%;background:${STATUS_COLORS.done}"></span></span><span class="bar-num">${pct}% <span class="muted">${done}/${ep.children.length} done</span></span>`;
+      return `<button class="row" data-id="${escapeHtml(ep.id)}"><span class="row-title"><span class="id">${escapeHtml(ep.id)}</span> ${escapeHtml(ep.name)}</span>${bar}</button>`;
     })
     .join("");
 
@@ -209,7 +213,7 @@ export function renderDashboardHtml(
   <div class="stats">${stats}</div>
   <div class="grid">${statusBars}${priorityBars}${typeBars}</div>
   ${sprintRows ? `<section class="card" style="margin-bottom:14px"><h2>Sprints · story points</h2>${sprintRows}</section>` : ""}
-  ${epicRows ? `<section class="card"><h2>Epics · tasks done</h2>${epicRows}</section>` : ""}
+  ${epicRows ? `<section class="card"><h2>Epics · progress</h2>${epicRows}</section>` : ""}
   <script nonce="${opts.nonce}">
     const vscode = acquireVsCodeApi();
     document.querySelectorAll('.row').forEach(function (el) {

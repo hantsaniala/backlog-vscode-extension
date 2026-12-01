@@ -4,7 +4,7 @@
  * No vscode import, so it is testable with bun.
  */
 
-import { priorityScore } from "./parser";
+import { extractSection, priorityScore } from "./parser";
 import { Backlog, Epic, PRIORITY_LABELS, PRIORITY_ORDER, Sprint, Task } from "./types";
 
 export type GroupBy = "status" | "epic" | "sprint" | "priority" | "assignee";
@@ -33,17 +33,14 @@ export interface TaskGroup {
   sprint?: Sprint;
   /** "No epic" / "No sprint" / "Unassigned" bucket. */
   none?: boolean;
+  /** Epic groups: subtask-aware completion, null when it has no tasks. */
+  progress?: number | null;
 }
 
 const KNOWN_STATUSES = ["in-progress", "review", "todo", "on-hold", "done", "cancelled"];
 
 const byPriority = (a: Task, b: Task) =>
   priorityScore(a.priority) - priorityScore(b.priority) || a.id.localeCompare(b.id);
-
-/** Done tasks over all tasks in a list. */
-function doneOf(tasks: Task[]): string {
-  return `${tasks.filter((t) => t.status === "done").length}/${tasks.length} done`;
-}
 
 /** Where a sprint sits relative to today: 0 current, 1 upcoming or undated, 2 past. */
 export function sprintPhase(sprint: Sprint, today: string): 0 | 1 | 2 {
@@ -111,11 +108,13 @@ export function groupTasks(
       const epics = [...backlog.allEpics.values()].sort((a, b) => a.id.localeCompare(b.id));
       const groups: TaskGroup[] = epics.map((epic) => {
         const tasks = pick((t) => t.epic === epic.id);
+        const progress = epicProgress(epic, backlog.allTasks);
         return {
           key: epic.id,
           label: epic.name || epic.id,
-          description: `${epic.id} · ${doneOf(tasks)}`,
+          description: `${epic.id} · ${progress === null ? "no tasks" : progressText(progress)}`,
           epic,
+          progress,
           tasks,
           expanded: epic.status === "in-progress",
         };
@@ -193,8 +192,63 @@ export function nestTasks(tasks: Task[]): { roots: Task[]; children: Map<string,
   return { roots, children };
 }
 
-/** Completion of a task's children across the whole project, or null if it has none. */
-export function childProgress(task: Task, all: Task[]): { done: number; total: number } | null {
-  const kids = all.filter((t) => t.id !== task.id && (t.parent === task.id || task.children.includes(t.id)));
-  return kids.length ? { done: kids.filter((t) => t.status === "done").length, total: kids.length } : null;
+/** A task's subtasks across the whole project: `children:` plus tasks naming it as `parent:`. */
+export function childrenOf(task: Task, all: Task[]): Task[] {
+  return all.filter((t) => t.id !== task.id && (t.parent === task.id || task.children.includes(t.id)));
+}
+
+/** Ticked and total `- [ ]` checkboxes in a task's acceptance criteria. */
+export function criteriaCount(task: Task): { done: number; total: number } {
+  const lines = extractSection(task.body, "## Acceptance Criteria").split("\n");
+  const boxes = lines.filter((l) => /^\s*[-*+]\s+\[[ xX]\]/.test(l));
+  return { done: boxes.filter((l) => /\[[xX]\]/.test(l)).length, total: boxes.length };
+}
+
+const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+
+/**
+ * Completion from 0 to 1 that counts how far each subtask is: done is 1,
+ * a task with subtasks averages them (recursively, cancelled ones left out),
+ * otherwise it is the share of ticked acceptance criteria. Null when there is
+ * nothing to measure (no subtasks and no criteria, or only cancelled ones).
+ */
+export function taskProgress(task: Task, all: Task[], seen: Set<string> = new Set()): number | null {
+  if (task.status === "done") return 1;
+  if (seen.has(task.id)) return null; // parent cycle
+  const kids = childrenOf(task, all).filter((t) => t.status !== "cancelled");
+  if (kids.length) return average(kids.map((k) => taskProgress(k, all, new Set([...seen, task.id])) ?? 0));
+  const { done, total } = criteriaCount(task);
+  return total ? done / total : null;
+}
+
+/**
+ * An epic's completion: the subtask-aware progress of its top-level,
+ * non-cancelled tasks. Subtasks already count through their parent.
+ */
+export function epicProgress(epic: Epic, all: Task[]): number | null {
+  const { roots } = nestTasks(epic.children.filter((t) => t.status !== "cancelled"));
+  return roots.length ? average(roots.map((t) => taskProgress(t, all) ?? 0)) : null;
+}
+
+/** Exact percentage for tree rows, e.g. "75%"; the ring icon shows it visually. */
+export function progressText(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+/**
+ * Ring step from 0 to 8 (eighths). 0 and 8 are kept for exactly 0% and 100%,
+ * so started work never looks empty and nearly-done work never looks finished.
+ */
+export function ringStep(value: number): number {
+  if (value <= 0) return 0;
+  if (value >= 1) return 8;
+  return Math.min(7, Math.max(1, Math.round(value * 8)));
+}
+
+/** 16×16 progress ring icon: a faint track with an arc filled clockwise from the top. */
+export function progressRingSvg(step: number, color: string): string {
+  const arc = step
+    ? `<circle cx="8" cy="8" r="5.5" fill="none" stroke="${color}" stroke-width="2.5" pathLength="100" stroke-dasharray="${(step / 8) * 100} 100" transform="rotate(-90 8 8)"/>`
+    : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="${color}" stroke-opacity="0.3" stroke-width="2.5"/>${arc}</svg>`;
 }

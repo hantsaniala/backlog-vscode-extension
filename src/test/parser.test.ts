@@ -25,7 +25,7 @@ import {
 } from "../parser";
 import { escapeHtml, linkIds, renderDashboardHtml, renderMarkdown } from "../dashboard";
 import { labelOf, STATUS_LABELS } from "../types";
-import { childProgress, groupTasks, nestTasks } from "../grouping";
+import { criteriaCount, epicProgress, groupTasks, nestTasks, progressRingSvg, progressText, ringStep, taskProgress } from "../grouping";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(here, "fixtures", "sample-backlog");
@@ -519,9 +519,9 @@ describe("sidebar grouping", () => {
   test("epic: name as label, id and progress as description, empty epics kept", () => {
     const groups = groupTasks(demo, "epic", TODAY);
     expect(groups.map((g) => [g.label, g.description])).toEqual([
-      ["Frictionless checkout", "DEMO-EPIC-001 · 0/4 done"],
-      ["Product discovery", "DEMO-EPIC-002 · 1/3 done"],
-      ["Loyalty program", "DEMO-EPIC-003 · 0/0 done"],
+      ["Frictionless checkout", "DEMO-EPIC-001 · 38%"],
+      ["Product discovery", "DEMO-EPIC-002 · 50%"],
+      ["Loyalty program", "DEMO-EPIC-003 · no tasks"],
       ["No epic", undefined],
     ]);
   });
@@ -544,8 +544,6 @@ describe("sidebar grouping", () => {
     const { roots, children } = nestTasks([story, ...kids]);
     expect(roots.map((t) => t.id)).toEqual(["DEMO-STORY-001"]);
     expect(children.get(story.id)!.map((t) => t.id).sort()).toEqual(["DEMO-TASK-002", "DEMO-TASK-003"]);
-    expect(childProgress(story, demo.allTasks)).toEqual({ done: 0, total: 2 });
-    expect(childProgress(kids[0], demo.allTasks)).toBeNull();
   });
 
   test("parent cycles stay flat instead of hiding both tasks", () => {
@@ -572,5 +570,46 @@ describe("linkIds (clickable ids in descriptions)", () => {
     expect(out).toContain("<pre><code>T-1\n</code></pre>");
     expect(out).toContain(btn("EPIC-1"));
     expect(out).not.toContain(btn("SELF-1"));
+  });
+});
+
+describe("subtask-aware progress", () => {
+  const demo = loadBacklog(path.join(here, "..", "..", "demo", "app", ".backlog"));
+  const all = demo.allTasks;
+  const byId = (id: string) => all.find((t) => t.id === id)!;
+
+  test("a leaf task is measured by its ticked acceptance criteria", () => {
+    expect(criteriaCount(byId("DEMO-TASK-002"))).toEqual({ done: 1, total: 2 });
+    expect(taskProgress(byId("DEMO-TASK-002"), all)).toBe(0.5);
+    expect(taskProgress(byId("DEMO-TASK-003"), all)).toBe(1); // in review, all criteria ticked
+    expect(taskProgress(byId("DEMO-TASK-006"), all)).toBeNull(); // nothing to measure
+  });
+
+  test("a parent averages its subtasks' own progress, not just done ones", () => {
+    // DEMO-STORY-001: TASK-002 at 50% and TASK-003 at 100%, neither is done yet.
+    expect(taskProgress(byId("DEMO-STORY-001"), all)).toBe(0.75);
+    expect(progressText(0.75)).toBe("75%");
+    expect([0, 0.01, 0.5, 0.75, 0.99, 1].map(ringStep)).toEqual([0, 1, 4, 6, 7, 8]);
+    expect(progressRingSvg(0, "#fff")).not.toContain("stroke-dasharray");
+    expect(progressRingSvg(4, "#fff")).toContain('stroke-dasharray="50 100"');
+  });
+
+  test("done counts fully, cancelled tasks are left out, cycles terminate", () => {
+    const base = byId("DEMO-TASK-006");
+    const kid = (id: string, status: string, parent = "P") => ({ ...base, id, status: status as never, parent, children: [] });
+    const parent = { ...base, id: "P", children: [] };
+    const list = [parent, kid("A", "done"), kid("B", "cancelled"), kid("C", "todo")];
+    expect(taskProgress(parent, list)).toBe(0.5);
+    const x = { ...base, id: "X", parent: "Y", children: [] };
+    const y = { ...base, id: "Y", parent: "X", children: [] };
+    expect(() => taskProgress(x, [x, y])).not.toThrow();
+  });
+
+  test("an epic averages its top-level non-cancelled tasks", () => {
+    // BUG-002 at 0% and STORY-001 at 75%; the story's own subtasks are not counted twice.
+    expect(epicProgress(demo.allEpics.get("DEMO-EPIC-001")!, all)).toBe(0.375);
+    // TASK-004 done, STORY-002 at 0%, the cancelled TASK-005 left out.
+    expect(epicProgress(demo.allEpics.get("DEMO-EPIC-002")!, all)).toBe(0.5);
+    expect(epicProgress(demo.allEpics.get("DEMO-EPIC-003")!, all)).toBeNull();
   });
 });

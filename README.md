@@ -16,13 +16,14 @@ files with YAML frontmatter.
   - **Status** (default): In Progress and Review open, Todo and On Hold folded,
     Done and Cancelled folded together into **Closed**. Unknown status values
     get an **Other status** group.
-  - **Epic**: one node per epic (name, then ID and `done/total`), plus **No epic**.
+  - **Epic**: one node per epic (name, then ID and progress), plus **No epic**.
   - **Sprint**: the current sprint first and open, upcoming next, past last,
     each with `done/total` story points, plus **No sprint**.
   - **Priority** and **Assignee** (with **Unassigned** last).
 
   Child tasks are nested under their parent when both are in the same group,
-  and parents show their children's `done/total`. Task rows read
+  and parents and epics get a progress-ring icon (colored by type or status)
+  with the exact percentage beside it. Task rows read
   `ID — summary · @assignee · N pts` (status first when a group mixes statuses,
   `↗ PREFIX` for tasks from an external project); hovering shows a card with
   every key field. Status, type and priority are color-coded, and expand /
@@ -33,6 +34,11 @@ files with YAML frontmatter.
   workspace: one root per folder (e.g. `app`, `apps/web`), with the project
   name and ID beside it, grouped the same way, with a dashboard button on each. A folder with no `.backlog` below
   it still uses the nearest one above it.
+- **Subtask-aware progress** — a task with subtasks averages its subtasks' own
+  progress (recursively; cancelled ones are left out), a task without subtasks
+  counts its ticked acceptance criteria, and done is 100%. An epic averages its
+  top-level tasks, so subtasks are not counted twice. Shown as a bar in the
+  detail panel and the dashboard's epic rows, and as a ring icon in the sidebar.
 - **Live dashboard** — like the `backlog` CLI's dashboard: totals, status /
   priority / type bar charts, and sprint (story points) and epic (tasks done)
   progress. It is built from the parsed tasks, so it updates live as `.backlog/`

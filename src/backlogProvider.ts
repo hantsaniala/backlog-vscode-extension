@@ -1,7 +1,20 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { childProgress, GroupBy, groupTasks, nestTasks, sprintPhase, TaskGroup } from "./grouping";
+import { STATUS_COLORS as STATUS_HEX, TYPE_COLORS as TYPE_HEX } from "./dashboard";
+import {
+  childrenOf,
+  GroupBy,
+  groupTasks,
+  nestTasks,
+  progressRingSvg,
+  progressText,
+  ringStep,
+  sprintPhase,
+  TaskGroup,
+  taskProgress,
+} from "./grouping";
 import { taskMatchesFilter, taskPassesStateFilter } from "./parser";
 import {
   Backlog,
@@ -35,6 +48,8 @@ export interface BacklogNode {
   nest?: Map<string, Task[]>;
   /** Whether task rows under this node lead with their status (groups that mix statuses). */
   showStatus?: boolean;
+  /** Parent tasks: subtask-aware completion, drawn as a ring icon. */
+  progress?: number;
 }
 
 /** Theme color ids, matching the dashboard's palette. */
@@ -147,6 +162,28 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
 
   private backlogs: Backlog[] = [];
   private groupBy: GroupBy = "status";
+
+  /** @param iconDir where generated ring icons are cached; without it, rows keep their codicon. */
+  constructor(private readonly iconDir?: string) {}
+
+  /**
+   * A progress ring as a file icon. Tree icons are drawn at a fixed size,
+   * unlike text glyphs whose size depends on the font. Cached per color and step.
+   */
+  private ringIcon(value: number | null | undefined, color: string | undefined): vscode.Uri | undefined {
+    if (value === null || value === undefined || !color || !this.iconDir) return undefined;
+    const step = ringStep(value);
+    const file = path.join(this.iconDir, `ring-${color.replace("#", "")}-${step}.svg`);
+    try {
+      if (!fs.existsSync(file)) {
+        fs.mkdirSync(this.iconDir, { recursive: true });
+        fs.writeFileSync(file, progressRingSvg(step, color));
+      }
+      return vscode.Uri.file(file);
+    } catch {
+      return undefined; // unwritable storage: keep the codicon
+    }
+  }
   private filter = "";
   private statuses: Status[] = [];
   private priorities: Priority[] = [];
@@ -267,7 +304,9 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
         break;
       case "epic":
         item.collapsibleState = state(element.group!.expanded);
-        item.iconPath = colored("layers", STATUS_COLORS[element.epic!.status]);
+        item.iconPath =
+          this.ringIcon(element.group!.progress, STATUS_HEX[element.epic!.status]) ??
+          colored("layers", STATUS_COLORS[element.epic!.status]);
         item.tooltip = `${element.epic!.id} · ${labelOf(STATUS_LABELS, element.epic!.status)}`;
         item.command = { command: "backlog.openDetail", title: "Open Detail View", arguments: [element.epic!.id] };
         break;
@@ -284,7 +323,9 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
       case "task": {
         const task = element.task!;
         item.collapsibleState = state(true);
-        item.iconPath = colored(TYPE_ICONS[task.type] ?? "checklist", TYPE_COLORS[task.type]);
+        item.iconPath =
+          this.ringIcon(element.progress, TYPE_HEX[task.type as keyof typeof TYPE_HEX]) ??
+          colored(TYPE_ICONS[task.type] ?? "checklist", TYPE_COLORS[task.type]);
         item.resourceUri = vscode.Uri.from({ scheme: TASK_SCHEME, path: `/${task.id}`, query: task.priority });
         item.tooltip = taskTooltip(task, element.backlog);
         item.command = { command: "backlog.openDetail", title: "Open Detail View", arguments: [task.id] };
@@ -342,7 +383,8 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
 
   private taskNode(task: Task, parent: BacklogNode): BacklogNode {
     const backlog = parent.backlog;
-    const progress = childProgress(task, backlog.allTasks);
+    // Bars only on parents, like the backlog CLI; the value counts each subtask's own progress.
+    const progress = childrenOf(task, backlog.allTasks).length ? taskProgress(task, backlog.allTasks) : null;
     const external = task.projectID !== backlog.current.config.project_id;
     const description = [
       parent.showStatus ? labelOf(STATUS_LABELS, task.status) : null,
@@ -350,7 +392,7 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
       task.summary,
       task.assignee ? `@${task.assignee}` : null,
       task.story_points != null ? `${task.story_points} pt${task.story_points === 1 ? "" : "s"}` : null,
-      progress ? `${progress.done}/${progress.total} done` : null,
+      progress !== null ? progressText(progress) : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -364,6 +406,7 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
       tasks: parent.nest?.get(task.id) ?? [],
       nest: parent.nest,
       showStatus: parent.showStatus,
+      progress: progress ?? undefined,
     };
   }
 }

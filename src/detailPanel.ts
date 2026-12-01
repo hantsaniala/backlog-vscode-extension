@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 
 import { escapeHtml, linkIds, renderMarkdown, sprintPoints } from "./dashboard";
+import { childrenOf, criteriaCount, epicProgress, taskProgress } from "./grouping";
 import { extractSection } from "./parser";
 import {
   Backlog,
@@ -25,6 +26,13 @@ export interface DetailRelation {
   ids: string[];
 }
 
+export interface DetailProgress {
+  /** 0 to 1, counting each subtask's own progress. */
+  value: number;
+  /** What it is measured from, e.g. "1/2 subtasks done". */
+  basis: string;
+}
+
 export interface DetailItem {
   kind: "task" | "epic" | "sprint";
   id: string;
@@ -42,6 +50,7 @@ export interface DetailItem {
   relations: DetailRelation[];
   /** Every task, epic and sprint id (and sprint name) that can be opened. */
   knownIds: string[];
+  progress?: DetailProgress;
 }
 
 export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): DetailItem {
@@ -51,6 +60,23 @@ export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): D
     ...backlog.current.sprints.flatMap((s) => [s.id, s.name]),
   ];
   return { ...buildItem(item, backlog), knownIds };
+}
+
+/** Progress of a task with subtasks or acceptance criteria; undefined when there is nothing to measure. */
+function taskDetailProgress(task: Task, all: Task[]): DetailProgress | undefined {
+  const value = taskProgress(task, all);
+  if (value === null) return undefined;
+  const kids = childrenOf(task, all).filter((t) => t.status !== "cancelled");
+  if (kids.length) return { value, basis: `${kids.filter((t) => t.status === "done").length}/${kids.length} subtasks done` };
+  const criteria = criteriaCount(task);
+  return { value, basis: criteria.total ? `${criteria.done}/${criteria.total} criteria checked` : "done" };
+}
+
+function epicDetailProgress(epic: Epic, all: Task[]): DetailProgress | undefined {
+  const value = epicProgress(epic, all);
+  if (value === null) return undefined;
+  const open = epic.children.filter((t) => t.status !== "cancelled");
+  return { value, basis: `${open.filter((t) => t.status === "done").length}/${open.length} tasks done` };
 }
 
 /** Ids from both directions: the task's own list plus tasks pointing back at it. */
@@ -108,6 +134,7 @@ function buildItem(item: Task | Epic | Sprint, backlog: Backlog): Omit<DetailIte
       components: task.components,
       fields,
       relations,
+      progress: taskDetailProgress(task, all),
     };
   }
 
@@ -162,6 +189,7 @@ function buildItem(item: Task | Epic | Sprint, backlog: Backlog): Omit<DetailIte
       { label: "Updated", value: epic.updated ?? "—" },
     ],
     relations: epic.children.length > 0 ? [{ label: "Tasks", ids: epic.children.map((c) => c.id) }] : [],
+    progress: epicDetailProgress(epic, backlog.allTasks),
   };
 }
 
@@ -288,6 +316,11 @@ export class BacklogDetailPanel {
   .prio-high { color: #e8833a !important; }
   .type-chore, .prio-low { color: var(--muted) !important; }
   .tone-sprint { background: var(--badge-bg); color: var(--badge-fg); }
+  .progress { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
+  .progress-track { flex: 0 1 260px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--border) 60%, transparent); overflow: hidden; }
+  .progress-fill { display: block; height: 100%; border-radius: 4px; background: #3fb950; }
+  .progress-label { color: var(--muted); font-size: 12px; }
+  .progress-label strong { color: var(--fg); }
   .chips { margin: 10px 0 18px; display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { padding: 2px 10px; border-radius: 10px; font-size: 11px; border: 1px solid var(--border); }
   .chip-label { color: var(--muted); }
@@ -344,6 +377,7 @@ export class BacklogDetailPanel {
   </div>
   <h1>${escapeHtml(item.title)}</h1>
   ${chips ? `<div class="chips">${chips}</div>` : ""}
+  ${item.progress ? `<div class="progress" title="Counts each subtask's own progress (its subtasks or ticked criteria)"><span class="progress-track"><span class="progress-fill" style="width:${Math.round(item.progress.value * 100)}%"></span></span><span class="progress-label"><strong>${Math.round(item.progress.value * 100)}%</strong> · ${escapeHtml(item.progress.basis)}</span></div>` : ""}
 
   ${item.kind !== "sprint" ? `<h2>Description <button class="edit" id="edit-desc">Edit</button></h2>
   <div class="section markdown" id="desc-view">${item.description ? linkIds(renderMarkdown(item.description), known, item.id) : '<p class="muted">No description.</p>'}</div>

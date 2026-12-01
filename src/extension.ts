@@ -50,7 +50,7 @@ interface Found {
 export function activate(extensionContext: vscode.ExtensionContext): void {
   context = extensionContext;
 
-  treeProvider = new BacklogTreeProvider();
+  treeProvider = new BacklogTreeProvider(path.join(context.globalStorageUri.fsPath, "icons"));
   treeView = vscode.window.createTreeView("backlog.tree", {
     treeDataProvider: treeProvider,
     showCollapseAll: true,
