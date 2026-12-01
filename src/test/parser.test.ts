@@ -413,3 +413,25 @@ describe("replaceSection (description editing)", () => {
     expect(() => replaceSection("no frontmatter", "## Description", "x")).toThrow();
   });
 });
+
+describe("demo backlog", () => {
+  const demo = loadBacklog(path.join(here, "..", "..", "demo", "app", ".backlog"));
+  const tasks = demo.allTasks;
+
+  test("covers every status, type, priority, severity and story-point value", () => {
+    const has = (pick: (t: (typeof tasks)[number]) => unknown) => new Set(tasks.map(pick));
+    for (const s of ["todo", "in-progress", "review", "on-hold", "done", "cancelled"]) expect(has((t) => t.status)).toContain(s);
+    for (const tp of ["task", "bug", "story", "spike", "chore"]) expect(has((t) => t.type)).toContain(tp);
+    for (const p of ["critical", "high", "medium", "low"]) expect(has((t) => t.priority)).toContain(p);
+    for (const sv of ["blocker", "critical", "major", "minor", "trivial"]) expect(has((t) => t.severity)).toContain(sv);
+    for (const sp of [1, 2, 3, 5, 8, 13, null]) expect(has((t) => t.story_points)).toContain(sp);
+  });
+
+  test("loads the legacy-format external project and its cross-project links", () => {
+    expect(demo.externals.map((s) => s.config.project_id)).toEqual(["BE"]);
+    expect(tasks.find((t) => t.id === "DEMO-TASK-002")?.depends_on).toEqual(["BE-TASK-001"]);
+    expect(tasks.map((t) => t.id)).toContain("BE-TASK-001");
+    expect(demo.allEpics.get("DEMO-EPIC-003")?.children).toEqual([]);
+    expect(demo.current.sprints).toHaveLength(3);
+  });
+});

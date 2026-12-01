@@ -44,6 +44,15 @@ files with YAML frontmatter.
   underlying `tasks/<ID>.md` file.
 - **Status bar** — running counts of Todo / In Progress / Done tasks.
 
+## Demo backlog
+
+`demo/` holds a backlog that exercises every case: all statuses, types,
+priorities, severities and story-point values, parent/child and dependency
+links (including a missing reference), empty and minimal files, an empty epic,
+and an external `backend` project that still uses the legacy `project.md`
+format. Run **Run Extension (demo backlog)** from the debug view to open it.
+It is excluded from the VSIX.
+
 ## The `.backlog` format
 
 Mirrors the `backlog` repo's model exactly (`model/task.go`, `model/backlog.go`):
