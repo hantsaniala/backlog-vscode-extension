@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import { BacklogNode, BacklogTreeProvider } from "./backlogProvider";
 import { renderDashboardHtml } from "./dashboard";
 import { BacklogDetailPanel, buildDetailItem, DetailItem, getNonce } from "./detailPanel";
-import { findBacklogRoot, loadBacklog, statusCounts, taskByID } from "./parser";
+import { findBacklogRoot, loadBacklog, replaceSection, statusCounts, taskByID } from "./parser";
 import {
   Backlog,
   Epic,
@@ -71,7 +71,11 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("backlog.openDashboard", () => {
       void openDashboard();
-    })
+    }),
+    vscode.commands.registerCommand(
+      "backlog.saveDescription",
+      (arg: { id: string; kind: string; text: string }) => saveDescription(arg)
+    )
   );
 
   // Watch every workspace folder for .backlog changes (including creation of
@@ -302,7 +306,52 @@ async function openDetail(id?: unknown): Promise<void> {
     return;
   }
   const detail: DetailItem = buildDetailItem(item, backlog);
+  if (detail.description) {
+    // Built-in markdown extension; when it is disabled the panel falls back to renderBody.
+    detail.descriptionHtml = await vscode.commands
+      .executeCommand<string>("markdown.api.render", detail.description)
+      .then(undefined, () => undefined);
+  }
   BacklogDetailPanel.createOrShow(context.extensionUri, detail);
+}
+
+/** Absolute path of a task's or epic's file, in whichever project (current or external) owns it. */
+function sourcePath(backlog: Backlog, item: BacklogItem): string | undefined {
+  for (const snap of [backlog.current, ...backlog.externals]) {
+    if (snap.tasks.get(item.id) === item) return path.join(snap.root, "tasks", item.filename);
+    if (snap.epics.get(item.id) === item) return path.join(snap.root, "epics", item.filename);
+  }
+  return undefined;
+}
+
+/** Write an edited description back: the task's "## Description" section, or an epic's whole body. */
+async function saveDescription(arg: { id: string; kind: string; text: string }): Promise<void> {
+  const backlog = treeProvider.getBacklog();
+  const item = resolveItem(arg);
+  const file = backlog && item && arg.kind !== "sprint" ? sourcePath(backlog, item) : undefined;
+  if (!file) {
+    void vscode.window.showWarningMessage(`Cannot find the source file for ${arg.id}.`);
+    return;
+  }
+  // Writing under an editor with unsaved changes would make VS Code show a save conflict.
+  if (vscode.workspace.textDocuments.some((d) => d.uri.fsPath === file && d.isDirty)) {
+    void vscode.window.showWarningMessage(
+      `${path.basename(file)} has unsaved changes in an editor. Save or revert them first.`
+    );
+    return;
+  }
+  try {
+    // Re-read at save time so changes made elsewhere since the panel opened are kept.
+    const content = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, replaceSection(content, arg.kind === "task" ? "## Description" : null, arg.text));
+  } catch (err) {
+    void vscode.window.showErrorMessage(
+      `Failed to save ${arg.id}: ${err instanceof Error ? err.message : String(err)}`
+    );
+    return;
+  }
+  await reload();
+  await openDetail(arg.id);
 }
 
 async function openFile(arg?: unknown): Promise<void> {

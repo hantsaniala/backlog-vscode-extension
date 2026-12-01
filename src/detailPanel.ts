@@ -32,6 +32,8 @@ export interface DetailItem {
   severity?: string | null;
   summary: string;
   description: string;
+  /** Description rendered by VS Code's markdown engine; falls back to renderBody when absent. */
+  descriptionHtml?: string;
   acceptanceCriteria: string;
   labels: string[];
   components: string[];
@@ -217,9 +219,11 @@ export class BacklogDetailPanel {
 
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
     this.panel.webview.onDidReceiveMessage(
-      (message: { type: string; id?: string; kind?: string }) => {
+      (message: { type: string; id?: string; kind?: string; text?: string }) => {
         if (message.type === "openTask" && message.id) {
           void vscode.commands.executeCommand("backlog.openDetail", message.id);
+        } else if (message.type === "saveDescription" && message.id && message.kind) {
+          void vscode.commands.executeCommand("backlog.saveDescription", message);
         } else if (message.type === "openFile" && message.id && message.kind) {
           void vscode.commands.executeCommand("backlog.openFile", {
             id: message.id,
@@ -317,6 +321,19 @@ export class BacklogDetailPanel {
   .crit-box { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border); border-radius: 3px; margin-right: 8px; text-align: center; font-size: 10px; line-height: 13px; color: #1e7a34; }
   .crit-done { color: var(--muted); text-decoration: line-through; }
   footer { margin-top: 26px; }
+  h2 .edit { float: right; background: none; border: 1px solid var(--border); border-radius: 4px; color: var(--accent); font-size: 11px; padding: 1px 10px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+  h2 .edit:hover { border-color: var(--accent); }
+  [hidden] { display: none !important; }
+  .markdown > :first-child { margin-top: 0; }
+  .markdown > :last-child { margin-bottom: 0; }
+  .markdown code { font-family: var(--vscode-editor-font-family, monospace); background: var(--vscode-textCodeBlock-background); padding: 1px 4px; border-radius: 3px; }
+  .markdown pre { background: var(--vscode-textCodeBlock-background); padding: 8px 10px; border-radius: 4px; overflow-x: auto; }
+  .markdown pre code { padding: 0; background: none; }
+  .markdown a { color: var(--accent); }
+  textarea { width: 100%; resize: vertical; font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 13px); background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--border)); border-radius: 4px; padding: 8px; }
+  textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
+  .edit-actions { margin-top: 8px; }
+  button.action.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
   button.action { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 4px; padding: 6px 14px; cursor: pointer; font-size: 12px; }
   button.action:hover { background: var(--vscode-button-hoverBackground); }
 </style>
@@ -332,7 +349,12 @@ export class BacklogDetailPanel {
   <h1>${escapeHtml(item.title)}</h1>
   ${chips ? `<div class="chips">${chips}</div>` : ""}
 
-  ${item.description ? `<h2>Description</h2><div class="section">${renderBody(item.description)}</div>` : ""}
+  ${item.kind !== "sprint" ? `<h2>Description <button class="edit" id="edit-desc">Edit</button></h2>
+  <div class="section markdown" id="desc-view">${item.description ? item.descriptionHtml ?? renderBody(item.description) : '<p class="muted">No description.</p>'}</div>
+  <div id="desc-edit" hidden>
+    <textarea id="desc-text" rows="14" spellcheck="true">${escapeHtml(item.description)}</textarea>
+    <div class="edit-actions"><button class="action" id="desc-save">Save</button> <button class="action secondary" id="desc-cancel">Cancel</button></div>
+  </div>` : item.description ? `<h2>Description</h2><div class="section">${renderBody(item.description)}</div>` : ""}
 
   ${criteriaHtml ? `<h2>Acceptance Criteria</h2><div class="section"><ul class="criteria">${criteriaHtml}</ul></div>` : ""}
 
@@ -348,6 +370,19 @@ export class BacklogDetailPanel {
     document.getElementById('open-file').addEventListener('click', function () {
       vscode.postMessage({ type: 'openFile', id: ${JSON.stringify(item.id)}, kind: ${JSON.stringify(item.kind)} });
     });
+    const editBtn = document.getElementById('edit-desc');
+    if (editBtn) {
+      const view = document.getElementById('desc-view');
+      const editor = document.getElementById('desc-edit');
+      const text = document.getElementById('desc-text');
+      const original = text.value;
+      const toggle = function (editing) { view.hidden = editing; editor.hidden = !editing; editBtn.hidden = editing; };
+      editBtn.addEventListener('click', function () { toggle(true); text.focus(); });
+      document.getElementById('desc-cancel').addEventListener('click', function () { text.value = original; toggle(false); });
+      document.getElementById('desc-save').addEventListener('click', function () {
+        vscode.postMessage({ type: 'saveDescription', id: ${JSON.stringify(item.id)}, kind: ${JSON.stringify(item.kind)}, text: text.value });
+      });
+    }
     const rels = document.querySelectorAll('.rel');
     for (let i = 0; i < rels.length; i++) {
       rels[i].addEventListener('click', function () {

@@ -1,12 +1,13 @@
 # Backlog Explorer
 
 A VS Code extension that parses a workspace's `.backlog` folder and displays its
-contents in a sidebar tree with a read-only detail view — the same data model as
+contents in a sidebar tree with a detail view — the same data model as
 the [`backlog`](https://github.com/hantsaniala/backlog) CLI and the
 [`backlog-skills`](https://github.com/hantsaniala/backlog-skills) system.
 
-Display only: the extension never writes to your `.backlog` folder, and makes no
-network calls. It just reads markdown files with YAML frontmatter.
+The extension only writes to your `.backlog` folder when you save an edited
+description, and makes no network calls. Everything else is read from markdown
+files with YAML frontmatter.
 
 ## Features
 
@@ -16,10 +17,15 @@ network calls. It just reads markdown files with YAML frontmatter.
   priority / type bar charts, and sprint (story points) and epic (tasks done)
   progress. It is built from the parsed tasks, so it updates live as `.backlog/`
   changes. Click a sprint or epic to open it; **Open backlog.md** shows the raw file.
-- **Detail view** — click any task, epic, or sprint to open a read-only panel with
+- **Detail view** — click any task, epic, or sprint to open a panel with
   every parsed field: status, type, priority, severity, assignee, labels,
   components, story points, dates, and dependency relations (`depends_on`,
   `blocks`, `related_to`, children). Related items are clickable.
+- **Description editing** — the description is shown as rendered markdown.
+  **Edit** turns it into a text box; **Save** rewrites only the task's
+  `## Description` section (or an epic's body), leaving the frontmatter and
+  other sections untouched. Saving is refused while the file has unsaved
+  changes in an editor.
 - **Tree search** — filter the sidebar by task ID, summary, or label. Click the
   search icon (or run **Backlog: Search Tasks**) and type: the tree updates live,
   status groups show matching/total counts (e.g. `Todo (2/5)`), and epics/sprints
@@ -120,7 +126,7 @@ Parser behavior mirrors the Go implementation:
   status counts therefore count real tasks only.
 - The dashboard is computed from the parsed tasks rather than from `backlog.md`,
   which is a generated artifact that can be stale; the raw file is still one
-  click away. The extension never writes to `.backlog/`.
+  click away.
 
 ## Commands
 

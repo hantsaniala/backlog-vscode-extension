@@ -13,6 +13,7 @@ import {
   loadProject,
   parseTask,
   priorityScore,
+  replaceSection,
   splitFrontmatter,
   statusCounts,
   statusScore,
@@ -389,5 +390,26 @@ describe("dashboard", () => {
     const html = renderDashboardHtml(backlog, { nonce: "N", cspSource: "csp", hasMarkdown: false });
     expect(html).not.toContain("<script>x</script>");
     expect(html).not.toContain('id="open-md"');
+  });
+});
+
+describe("replaceSection (description editing)", () => {
+  const file = `---\nid: "T-1"\nstatus: "todo"\n---\n## Summary\nSum\n## Description\nold\n- a\n## Acceptance Criteria\n- [ ] x\n`;
+
+  test("replaces only the section, keeping frontmatter and other sections", () => {
+    const out = replaceSection(file, "## Description", "new **bold**\n\n- b\n");
+    expect(out).toBe(
+      `---\nid: "T-1"\nstatus: "todo"\n---\n## Summary\nSum\n## Description\nnew **bold**\n\n- b\n## Acceptance Criteria\n- [ ] x\n`
+    );
+    expect(extractSection(splitFrontmatter(out)!.body, "## Description")).toBe("new **bold**\n\n- b");
+  });
+
+  test("handles a last section, a missing section, and the whole body", () => {
+    const last = `---\nid: "T-1"\n---\n## Description\nold\n`;
+    expect(replaceSection(last, "## Description", "new")).toBe(`---\nid: "T-1"\n---\n## Description\nnew\n`);
+    const none = `---\nid: "T-1"\n---\n## Summary\nSum\n`;
+    expect(replaceSection(none, "## Description", "new")).toBe(`---\nid: "T-1"\n---\n## Summary\nSum\n## Description\nnew\n`);
+    expect(replaceSection(none, null, "# Epic\nbody")).toBe(`---\nid: "T-1"\n---\n# Epic\nbody\n`);
+    expect(() => replaceSection("no frontmatter", "## Description", "x")).toThrow();
   });
 });

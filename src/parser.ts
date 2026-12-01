@@ -134,6 +134,30 @@ export function extractSection(body: string, header: string): string {
   return out.join("\n").trim();
 }
 
+/**
+ * File content with the "## header" section set to text (or, with header null,
+ * the whole body). Frontmatter and every other section are kept byte for byte.
+ */
+export function replaceSection(content: string, header: string | null, text: string): string {
+  const split = splitFrontmatter(content);
+  if (!split) throw new Error("missing frontmatter");
+  const head = content.slice(0, content.length - split.body.length);
+  const value = text.trim();
+  if (header === null) return `${head}\n${value}\n`;
+
+  const lines = split.body.split("\n");
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start === -1) {
+    // shortcut: a missing section is appended at the end, not placed after ## Summary.
+    return `${head}${split.body.trimEnd()}\n${header}\n${value}\n`;
+  }
+  let end = lines.findIndex((l, i) => i > start && l.trim().startsWith("## "));
+  if (end === -1) end = lines.length;
+  const tail = lines.slice(end);
+  const out = [...lines.slice(0, start + 1), ...(value ? [value] : []), ...tail].join("\n");
+  return head + out + (tail.length ? "" : "\n");
+}
+
 function asStringArray(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value.map((v) => String(v));
