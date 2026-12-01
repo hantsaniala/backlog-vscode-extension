@@ -11,12 +11,34 @@ files with YAML frontmatter.
 
 ## Features
 
-- **Sidebar view** — tasks grouped by status (Todo, In Progress, Review, On Hold,
-  Done, Cancelled), plus Epics, Sprints, and a Dashboard entry.
+- **Sidebar view** — one grouping at a time, picked with the **Group By** title
+  button and remembered per workspace; the view header shows the current one:
+  - **Status** (default): In Progress and Review open, Todo and On Hold folded,
+    Done and Cancelled folded together into **Closed**. Unknown status values
+    get an **Other status** group.
+  - **Epic**: one node per epic (name, then ID and `done/total`), plus **No epic**.
+  - **Sprint**: the current sprint first and open, upcoming next, past last,
+    each with `done/total` story points, plus **No sprint**.
+  - **Priority** and **Assignee** (with **Unassigned** last).
+
+  Child tasks are nested under their parent when both are in the same group,
+  and parents show their children's `done/total`. Task rows read
+  `ID — summary · @assignee · N pts` (status first when a group mixes statuses,
+  `↗ PREFIX` for tasks from an external project); hovering shows a card with
+  every key field. Status, type and priority are color-coded, and expand /
+  collapse state survives live reloads.
+- **Multiple projects** — every `.backlog` folder in the workspace is found
+  (up to 4 levels down, skipping hidden, `node_modules` and build folders) and
+  loaded. With more than one, the sidebar lists them like the folders of a multi-root
+  workspace: one root per folder (e.g. `app`, `apps/web`), with the project
+  name and ID beside it, grouped the same way, with a dashboard button on each. A folder with no `.backlog` below
+  it still uses the nearest one above it.
 - **Live dashboard** — like the `backlog` CLI's dashboard: totals, status /
   priority / type bar charts, and sprint (story points) and epic (tasks done)
   progress. It is built from the parsed tasks, so it updates live as `.backlog/`
-  changes. Click a sprint or epic to open it; **Open backlog.md** shows the raw file.
+  changes. Open it from the dashboard button in the view title (it asks which
+  project when there are several). Click a sprint or epic to open it;
+  **Open backlog.md** shows the raw file.
 - **Detail view** — click any task, epic, or sprint to open a panel with
   every parsed field: status, type, priority, severity, assignee, labels,
   components, story points, dates, and dependency relations (`depends_on`,
@@ -29,8 +51,8 @@ files with YAML frontmatter.
   changes in an editor.
 - **Tree search** — filter the sidebar by task ID, summary, or label. Click the
   search icon (or run **Backlog: Search Tasks**) and type: the tree updates live,
-  status groups show matching/total counts (e.g. `Todo (2/5)`), and epics/sprints
-  only appear when they contain a match. Press Enter to keep the filter or Esc to
+  groups show matching/total counts (e.g. `Todo (2/5)`), and groups, epics,
+  sprints and projects only appear when they contain a match. Press Enter to keep the filter or Esc to
   clear it.
 - **Status / priority filter** — click the filter icon (or run
   **Backlog: Filter by Status/Priority**) for a multi-select picker of statuses
@@ -146,9 +168,10 @@ Parser behavior mirrors the Go implementation:
 | `Backlog: Search Tasks` | Open the tree-search box (filter by ID, summary, label) |
 | `Backlog: Filter by Status/Priority` | Multi-select picker to narrow the tree by state |
 | `Backlog: Clear Filters` | Remove the active text, status, and priority filters |
+| `Backlog: Group By…` | Group the sidebar by status, epic, sprint, priority, or assignee |
 | `Backlog: Open Detail View` | Open the parsed detail panel for the selected item |
 | `Backlog: Open Task File` | Open the source markdown file for the selected item |
-| `Backlog: Open Dashboard` | Open the live dashboard panel |
+| `Backlog: Open Dashboard` | Open the live dashboard panel (pick a project when there are several) |
 
 The view auto-activates on startup when the workspace contains a `.backlog`
 folder; otherwise it shows an empty-state hint.

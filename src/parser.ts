@@ -446,6 +446,33 @@ export function loadBacklog(backlogRoot: string): Backlog {
   return { current, externals, allTasks, allEpics };
 }
 
+const SKIP_DIRS = new Set(["node_modules", "vendor", "dist", "build", "out", "target"]);
+
+/**
+ * Every `.backlog` folder at or below dir, sorted. Hidden folders, dependency
+ * and build folders are skipped, and a `.backlog` is not searched inside.
+ */
+export function findBacklogRoots(dir: string, maxDepth = 4): string[] {
+  const found: string[] = [];
+  const walk = (current: string, depth: number) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return; // unreadable folder
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const full = path.join(current, e.name);
+      if (e.name === ".backlog") found.push(full);
+      // shortcut: depth-limited walk, raise maxDepth if backlogs live deeper.
+      else if (!e.name.startsWith(".") && !SKIP_DIRS.has(e.name) && depth < maxDepth) walk(full, depth + 1);
+    }
+  };
+  walk(dir, 0);
+  return found.sort();
+}
+
 export function findBacklogRoot(start: string): string | null {
   let dir = start;
   for (;;) {

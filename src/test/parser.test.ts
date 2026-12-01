@@ -9,6 +9,7 @@ import {
   extractSummary,
   filterTasks,
   findBacklogRoot,
+  findBacklogRoots,
   loadBacklog,
   loadProject,
   parseTask,
@@ -24,6 +25,7 @@ import {
 } from "../parser";
 import { escapeHtml, renderDashboardHtml, renderMarkdown } from "../dashboard";
 import { labelOf, STATUS_LABELS } from "../types";
+import { childProgress, groupTasks, nestTasks } from "../grouping";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(here, "fixtures", "sample-backlog");
@@ -437,6 +439,38 @@ describe("demo backlog", () => {
   });
 });
 
+describe("findBacklogRoots (workspace discovery)", () => {
+  test("finds every nested .backlog and skips hidden, dependency and too-deep folders", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "backlog-roots-"));
+    try {
+      const dirs = [
+        ".backlog/tasks/.backlog", // inside a backlog: not searched
+        "apps/web/.backlog",
+        "services/api/.backlog",
+        "node_modules/pkg/.backlog",
+        ".git/.backlog",
+        "a/b/c/d/e/.backlog", // deeper than the default limit
+      ];
+      for (const d of dirs) fs.mkdirSync(path.join(tmp, d), { recursive: true });
+      expect(findBacklogRoots(tmp).map((r) => path.relative(tmp, r))).toEqual([
+        ".backlog",
+        path.join("apps", "web", ".backlog"),
+        path.join("services", "api", ".backlog"),
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("finds both demo projects from the demo folder", () => {
+    const demoDir = path.join(here, "..", "..", "demo");
+    expect(findBacklogRoots(demoDir).map((r) => path.relative(demoDir, r))).toEqual([
+      path.join("app", ".backlog"),
+      path.join("backend", ".backlog"),
+    ]);
+  });
+});
+
 describe("values outside the known set", () => {
   test("labelOf shows unknown values as written instead of undefined", () => {
     expect(labelOf(STATUS_LABELS, "in-progress")).toBe("In Progress");
@@ -461,5 +495,63 @@ describe("renderMarkdown (GitHub-flavored)", () => {
     expect(html).toContain("<table>");
     expect(html).toContain("<del>old</del>");
     expect(html).toContain('<a href="https://example.com">https://example.com</a>');
+  });
+});
+
+describe("sidebar grouping", () => {
+  const demo = loadBacklog(path.join(here, "..", "..", "demo", "app", ".backlog"));
+  const TODAY = "2026-12-01";
+  const summary = (by: Parameters<typeof groupTasks>[1]) =>
+    groupTasks(demo, by, TODAY).map((g) => `${g.label}:${g.tasks.length}${g.expanded ? "+" : ""}`);
+
+  test("status: active groups first and open, done + cancelled folded into Closed", () => {
+    expect(summary("status")).toEqual(["In Progress:3+", "Review:2+", "Todo:6", "On Hold:2", "Closed:5"]);
+  });
+
+  test("sprint: current sprint first and open, past last, then the unplanned bucket", () => {
+    const groups = groupTasks(demo, "sprint", TODAY);
+    expect(groups.map((g) => g.label)).toEqual(["Sprint 2", "Sprint 3 (planning)", "Sprint 1", "No sprint"]);
+    expect(groups[0].expanded).toBe(true);
+    expect(groups[0].description).toBe("DEMO-SPRINT-002 · 0/24 pts · current");
+    expect(groups[2].description).toBe("DEMO-SPRINT-001 · 7/7 pts · past");
+  });
+
+  test("epic: name as label, id and progress as description, empty epics kept", () => {
+    const groups = groupTasks(demo, "epic", TODAY);
+    expect(groups.map((g) => [g.label, g.description])).toEqual([
+      ["Frictionless checkout", "DEMO-EPIC-001 · 0/4 done"],
+      ["Product discovery", "DEMO-EPIC-002 · 1/3 done"],
+      ["Loyalty program", "DEMO-EPIC-003 · 0/0 done"],
+      ["No epic", undefined],
+    ]);
+  });
+
+  test("priority and assignee groups, unassigned last", () => {
+    expect(summary("priority")).toEqual(["Critical:2+", "High:5+", "Medium:8", "Low:3"]);
+    const assignees = groupTasks(demo, "assignee", TODAY).map((g) => g.label);
+    expect(assignees[0]).toBe("@alice");
+    expect(assignees.at(-1)).toBe("Unassigned");
+  });
+
+  test("unknown statuses get their own group instead of disappearing", () => {
+    const odd = { ...demo, allTasks: [...demo.allTasks, { ...demo.allTasks[0], id: "X-1", status: "planned" as never }] };
+    expect(groupTasks(odd, "status", TODAY).at(-1)).toMatchObject({ label: "Other status", tasks: [{ id: "X-1" }] });
+  });
+
+  test("nests children under their parent in the same list and reports progress", () => {
+    const story = demo.allTasks.find((t) => t.id === "DEMO-STORY-001")!;
+    const kids = demo.allTasks.filter((t) => t.parent === story.id);
+    const { roots, children } = nestTasks([story, ...kids]);
+    expect(roots.map((t) => t.id)).toEqual(["DEMO-STORY-001"]);
+    expect(children.get(story.id)!.map((t) => t.id).sort()).toEqual(["DEMO-TASK-002", "DEMO-TASK-003"]);
+    expect(childProgress(story, demo.allTasks)).toEqual({ done: 0, total: 2 });
+    expect(childProgress(kids[0], demo.allTasks)).toBeNull();
+  });
+
+  test("parent cycles stay flat instead of hiding both tasks", () => {
+    const base = demo.allTasks[0];
+    const a = { ...base, id: "A", parent: "B", children: [] };
+    const b = { ...base, id: "B", parent: "A", children: [] };
+    expect(nestTasks([a, b]).roots.length).toBeGreaterThan(0);
   });
 });

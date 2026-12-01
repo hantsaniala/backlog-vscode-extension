@@ -59,7 +59,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 const PRIORITY_COLORS: Record<string, string> = {
   critical: "#f14c4c",
-  high: "#cca700",
+  high: "#e8833a",
   medium: "#3794ff",
   low: "#8b949e",
 };

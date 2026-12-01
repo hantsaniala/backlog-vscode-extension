@@ -259,12 +259,19 @@ export class BacklogDetailPanel {
   .id { font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; color: var(--muted); letter-spacing: 0.04em; }
   h1 { font-size: 20px; font-weight: 600; margin: 10px 0 4px; line-height: 1.3; }
   .badge { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; background: var(--badge-bg); color: var(--badge-fg); }
-  .tone-todo { background: #565f66; color: #ffffff; }
-  .tone-in-progress { background: #0a6bb5; color: #ffffff; }
+  .tone-todo { background: #0a6bb5; color: #ffffff; }
+  .tone-in-progress { background: #a56a00; color: #ffffff; }
   .tone-review { background: #6c3bbf; color: #ffffff; }
-  .tone-on-hold { background: #a56a00; color: #ffffff; }
+  .tone-on-hold { background: #565f66; color: #ffffff; }
   .tone-done { background: #1e7a34; color: #ffffff; }
   .tone-cancelled { background: #b42323; color: #ffffff; }
+  .badge.outline { background: transparent; color: var(--muted); border: 1px solid currentColor; padding: 0 8px; }
+  .type-bug, .prio-critical { color: #f14c4c !important; }
+  .type-story, .type-epic { color: #b180d7 !important; }
+  .type-task, .prio-medium { color: #3794ff !important; }
+  .type-spike { color: #cca700 !important; }
+  .prio-high { color: #e8833a !important; }
+  .type-chore, .prio-low { color: var(--muted) !important; }
   .tone-sprint { background: var(--badge-bg); color: var(--badge-fg); }
   .chips { margin: 10px 0 18px; display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { padding: 2px 10px; border-radius: 10px; font-size: 11px; border: 1px solid var(--border); }
@@ -317,8 +324,8 @@ export class BacklogDetailPanel {
   <div class="id-line">
     <span class="id">${escapeHtml(item.id)}</span>
     <span class="badge tone-${badgeTone}">${escapeHtml(item.statusBadge)}</span>
-    ${item.typeBadge ? `<span class="badge">${escapeHtml(item.typeBadge)}</span>` : ""}
-    ${item.priority ? `<span class="badge">${escapeHtml(item.priority)}</span>` : ""}
+    ${item.typeBadge ? `<span class="badge outline type-${escapeHtml(item.typeBadge.toLowerCase())}">${escapeHtml(item.typeBadge)}</span>` : ""}
+    ${item.priority ? `<span class="badge outline prio-${escapeHtml(item.priority.toLowerCase())}">${escapeHtml(item.priority)}</span>` : ""}
     ${item.severity ? `<span class="badge">${escapeHtml(item.severity)}</span>` : ""}
   </div>
   <h1>${escapeHtml(item.title)}</h1>

@@ -61,6 +61,12 @@
         "icon": "$(filter)"
       },
       {
+        "command": "backlog.groupBy",
+        "title": "Group By…",
+        "category": "Backlog",
+        "icon": "$(group-by-ref-type)"
+      },
+      {
         "command": "backlog.clearFilter",
         "title": "Clear Filters",
         "category": "Backlog",
@@ -79,13 +85,14 @@
       {
         "command": "backlog.openDashboard",
         "title": "Open Dashboard",
-        "category": "Backlog"
+        "category": "Backlog",
+        "icon": "$(dashboard)"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "backlog.refresh",
+          "command": "backlog.openDashboard",
           "when": "view == backlog.tree",
           "group": "navigation@0"
         },
@@ -100,9 +107,19 @@
           "group": "navigation@2"
         },
         {
+          "command": "backlog.groupBy",
+          "when": "view == backlog.tree",
+          "group": "navigation@3"
+        },
+        {
           "command": "backlog.clearFilter",
           "when": "view == backlog.tree && backlog.filterActive",
-          "group": "navigation@3"
+          "group": "navigation@4"
+        },
+        {
+          "command": "backlog.refresh",
+          "when": "view == backlog.tree",
+          "group": "navigation@5"
         }
       ],
       "commandPalette": [
@@ -120,6 +137,11 @@
         {
           "command": "backlog.openFile",
           "when": "view == backlog.tree && viewItem =~ /^(task|epic|sprint)$/",
+          "group": "inline"
+        },
+        {
+          "command": "backlog.openDashboard",
+          "when": "view == backlog.tree && viewItem == project",
           "group": "inline"
         }
       ]
