@@ -21,7 +21,8 @@ files with YAML frontmatter.
   every parsed field: status, type, priority, severity, assignee, labels,
   components, story points, dates, and dependency relations (`depends_on`,
   `blocks`, `related_to`, children). Related items are clickable.
-- **Description editing** — the description is shown as rendered markdown.
+- **Description editing** — the description is rendered as GitHub-flavored
+  markdown (task lists, tables, strikethrough, autolinks).
   **Edit** turns it into a text box; **Save** rewrites only the task's
   `## Description` section (or an epic's body), leaving the frontmatter and
   other sections untouched. Saving is refused while the file has unsaved

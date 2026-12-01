@@ -306,12 +306,6 @@ async function openDetail(id?: unknown): Promise<void> {
     return;
   }
   const detail: DetailItem = buildDetailItem(item, backlog);
-  if (detail.description) {
-    // Built-in markdown extension; when it is disabled the panel falls back to renderBody.
-    detail.descriptionHtml = await vscode.commands
-      .executeCommand<string>("markdown.api.render", detail.description)
-      .then(undefined, () => undefined);
-  }
   BacklogDetailPanel.createOrShow(context.extensionUri, detail);
 }
 

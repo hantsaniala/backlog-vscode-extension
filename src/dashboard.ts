@@ -15,6 +15,8 @@ import {
   TYPE_LABELS,
   TaskType,
 } from "./types";
+import { marked } from "marked";
+
 import { statusCounts } from "./parser";
 
 export function escapeHtml(value: unknown): string {
@@ -25,6 +27,14 @@ export function escapeHtml(value: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * GitHub-flavored markdown to HTML: task lists, tables, strikethrough, autolinks.
+ * Raw HTML passes through; the webview CSP blocks scripts and inline handlers.
+ */
+export function renderMarkdown(text: string): string {
+  return marked.parse(text, { gfm: true, async: false });
 }
 
 export function sprintPoints(tasks: Task[], sprint: Sprint): { total: number; completed: number } {

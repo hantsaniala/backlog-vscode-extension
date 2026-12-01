@@ -145,5 +145,8 @@
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0",
     "yaml": "^2.6.0"
+  },
+  "dependencies": {
+    "marked": "^18.4.0"
   }
 }

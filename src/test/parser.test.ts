@@ -22,7 +22,7 @@ import {
   tasksByStatus,
   validStoryPoints,
 } from "../parser";
-import { escapeHtml, renderDashboardHtml } from "../dashboard";
+import { escapeHtml, renderDashboardHtml, renderMarkdown } from "../dashboard";
 import { labelOf, STATUS_LABELS } from "../types";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -448,5 +448,18 @@ describe("values outside the known set", () => {
     expect(escapeHtml(undefined)).toBe("");
     expect(escapeHtml(123)).toBe("123");
     expect(escapeHtml("<b>")).toBe("&lt;b&gt;");
+  });
+});
+
+describe("renderMarkdown (GitHub-flavored)", () => {
+  test("renders task lists, tables, strikethrough and autolinks", () => {
+    const html = renderMarkdown(
+      "- [x] done\n- [ ] open\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n~~old~~ https://example.com"
+    );
+    expect(html).toContain('<input checked="" disabled="" type="checkbox">');
+    expect(html).toContain('<input disabled="" type="checkbox">');
+    expect(html).toContain("<table>");
+    expect(html).toContain("<del>old</del>");
+    expect(html).toContain('<a href="https://example.com">https://example.com</a>');
   });
 });
