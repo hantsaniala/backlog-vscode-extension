@@ -3,7 +3,8 @@
   "displayName": "Backlog Explorer",
   "description": "Parse and display the contents of a .backlog folder — tasks, epics, and sprints — in a sidebar tree with a rich detail view.",
   "version": "0.1.0",
-  "publisher": "backlog-tools",
+  "publisher": "hantsaniala",
+  "icon": "media/icon.png",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"

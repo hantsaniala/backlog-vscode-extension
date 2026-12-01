@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Source of icon.png (the Extensions view icon). Re-render with:
+       rsvg-convert -w 128 -h 128 media/icon.svg -o media/icon.png -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b2f45"/>
+      <stop offset="1" stop-color="#16182a"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <g stroke-linecap="round" fill="none">
+    <!-- done: filled disc with a check -->
+    <circle cx="34" cy="36" r="11.5" fill="#3fb950"/>
+    <path d="M28.5 36.5l3.8 3.6 7.2-7.4" stroke="#16182a" stroke-width="3.6" stroke-linejoin="round"/>
+    <path d="M58 36h44" stroke="#e6e8f0" stroke-width="8"/>
+    <!-- in progress: ring filled halfway, clockwise from the top -->
+    <circle cx="34" cy="64" r="9.5" stroke="#cca700" stroke-opacity="0.3" stroke-width="5"/>
+    <circle cx="34" cy="64" r="9.5" stroke="#cca700" stroke-width="5" stroke-linecap="butt" pathLength="100" stroke-dasharray="62 100" transform="rotate(-90 34 64)"/>
+    <path d="M58 64h32" stroke="#e6e8f0" stroke-opacity="0.8" stroke-width="8"/>
+    <!-- todo: empty ring -->
+    <circle cx="34" cy="92" r="9.5" stroke="#3794ff" stroke-opacity="0.55" stroke-width="5"/>
+    <path d="M58 92h20" stroke="#e6e8f0" stroke-opacity="0.55" stroke-width="8"/>
+  </g>
+</svg>
