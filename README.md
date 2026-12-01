@@ -45,8 +45,8 @@ files with YAML frontmatter.
   `blocks`, `related_to`, children, plus the reverse "Blocked by"). Parent, epic,
   sprint, every relation and task IDs written in the description are clickable;
   references to items that do not exist are shown struck through.
-- **Description editing** — the description is rendered as GitHub-flavored
-  markdown (task lists, tables, strikethrough, autolinks).
+- **Description editing** — the description and acceptance criteria are rendered
+  as GitHub-flavored markdown (task lists, tables, strikethrough, autolinks).
   **Edit** turns it into a text box; **Save** rewrites only the task's
   `## Description` section (or an epic's body), leaving the frontmatter and
   other sections untouched. Saving is refused while the file has unsaved

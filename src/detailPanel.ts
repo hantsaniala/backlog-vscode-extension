@@ -165,20 +165,6 @@ function buildItem(item: Task | Epic | Sprint, backlog: Backlog): Omit<DetailIte
   };
 }
 
-function renderCriteria(text: string): string {
-  if (!text) return "";
-  return text
-    .split("\n")
-    .map((raw) => raw.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const checked = /^-\s+\[[xX]\]/.test(line);
-      const content = escapeHtml(line.replace(/^-\s+\[[ xX]\]\s*/, ""));
-      return `<li class="crit ${checked ? "crit-done" : ""}"><span class="crit-box">${checked ? "✓" : ""}</span>${content}</li>`;
-    })
-    .join("");
-}
-
 export class BacklogDetailPanel {
   static currentPanel: BacklogDetailPanel | undefined;
 
@@ -264,7 +250,7 @@ export class BacklogDetailPanel {
       )
       .join("");
 
-    const criteriaHtml = renderCriteria(item.acceptanceCriteria);
+    const criteriaHtml = item.acceptanceCriteria ? linkIds(renderMarkdown(item.acceptanceCriteria), known, item.id) : "";
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -322,10 +308,6 @@ export class BacklogDetailPanel {
   .field-value .rel { margin: 0; }
   .markdown .rel { margin: 0 1px; padding: 0 6px; font-size: 0.92em; }
   .ref-missing { display: inline-block; margin: 2px 4px 2px 0; padding: 2px 9px; font-size: 11px; font-family: var(--vscode-editor-font-family, monospace); color: var(--muted); text-decoration: line-through; }
-  .criteria { list-style: none; padding: 0; margin: 6px 0; }
-  .criteria li { padding: 3px 0; }
-  .crit-box { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border); border-radius: 3px; margin-right: 8px; text-align: center; font-size: 10px; line-height: 13px; color: #1e7a34; }
-  .crit-done { color: var(--muted); text-decoration: line-through; }
   footer { margin-top: 26px; }
   h2 .edit { float: right; background: none; border: 1px solid var(--border); border-radius: 4px; color: var(--accent); font-size: 11px; padding: 1px 10px; cursor: pointer; text-transform: none; letter-spacing: 0; }
   h2 .edit:hover { border-color: var(--accent); }
@@ -370,7 +352,7 @@ export class BacklogDetailPanel {
     <div class="edit-actions"><button class="action" id="desc-save">Save</button> <button class="action secondary" id="desc-cancel">Cancel</button></div>
   </div>` : item.description ? `<h2>Description</h2><div class="section markdown">${renderMarkdown(item.description)}</div>` : ""}
 
-  ${criteriaHtml ? `<h2>Acceptance Criteria</h2><div class="section"><ul class="criteria">${criteriaHtml}</ul></div>` : ""}
+  ${criteriaHtml ? `<h2>Acceptance Criteria</h2><div class="section markdown">${criteriaHtml}</div>` : ""}
 
   <h2>Details</h2>
   <div class="fields">${fieldsHtml}</div>
