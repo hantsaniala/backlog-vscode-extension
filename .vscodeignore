@@ -2,6 +2,7 @@
 .vscode-test/**
 src/**
 preview/**
+demo/**
 test/**
 node_modules/**
 .gitignore

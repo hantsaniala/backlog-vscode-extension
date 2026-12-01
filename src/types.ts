@@ -154,4 +154,12 @@ export const TYPE_LABELS: Record<TaskType, string> = {
   epic: "Epic",
 };
 
+/**
+ * Display label for a value read from a file. Files can hold values outside the
+ * known set (e.g. epic status "planned", type "TASK"); those show as written.
+ */
+export function labelOf(labels: Record<string, string>, value: unknown): string {
+  return labels[value as string] ?? String(value ?? "—");
+}
+
 export const FIBONACCI = [1, 2, 3, 5, 8, 13];

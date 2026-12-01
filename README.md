@@ -1,26 +1,66 @@
 # Backlog Explorer
 
 A VS Code extension that parses a workspace's `.backlog` folder and displays its
-contents in a sidebar tree with a read-only detail view — the same data model as
+contents in a sidebar tree with a detail view — the same data model as
 the [`backlog`](https://github.com/hantsaniala/backlog) CLI and the
 [`backlog-skills`](https://github.com/hantsaniala/backlog-skills) system.
 
-Display only: the extension never writes to your `.backlog` folder, and makes no
-network calls. It just reads markdown files with YAML frontmatter.
+The extension only writes to your `.backlog` folder when you save an edited
+description, and makes no network calls. Everything else is read from markdown
+files with YAML frontmatter.
 
 ## Features
 
-- **Sidebar view** — tasks grouped by status (Todo, In Progress, Review, On Hold,
-  Done, Cancelled), plus Epics, Sprints, and the `backlog.md` dashboard, mirroring
-  the `backlog` CLI's dashboard.
-- **Detail view** — click any task, epic, or sprint to open a read-only panel with
+- **Sidebar view** — one grouping at a time, picked with the **Group By** title
+  button and remembered per workspace; the view header shows the current one:
+  - **Status** (default): In Progress and Review open, Todo and On Hold folded,
+    Done and Cancelled folded together into **Closed**. Unknown status values
+    get an **Other status** group.
+  - **Epic**: one node per epic (name, then ID and progress), plus **No epic**.
+  - **Sprint**: the current sprint first and open, upcoming next, past last,
+    each with `done/total` story points, plus **No sprint**.
+  - **Priority** and **Assignee** (with **Unassigned** last).
+
+  Child tasks are nested under their parent when both are in the same group,
+  and parents and epics get a progress-ring icon (colored by type or status)
+  with the exact percentage beside it. Task rows read
+  `ID — summary · @assignee · N pts` (status first when a group mixes statuses,
+  `↗ PREFIX` for tasks from an external project); hovering shows a card with
+  every key field. Status, type and priority are color-coded, and expand /
+  collapse state survives live reloads.
+- **Multiple projects** — every `.backlog` folder in the workspace is found
+  (up to 4 levels down, skipping hidden, `node_modules` and build folders) and
+  loaded. With more than one, the sidebar lists them like the folders of a multi-root
+  workspace: one root per folder (e.g. `app`, `apps/web`), with the project
+  name and ID beside it, grouped the same way, with a dashboard button on each. A folder with no `.backlog` below
+  it still uses the nearest one above it.
+- **Subtask-aware progress** — a task with subtasks averages its subtasks' own
+  progress (recursively; cancelled ones are left out), a task without subtasks
+  counts its ticked acceptance criteria, and done is 100%. An epic averages its
+  top-level tasks, so subtasks are not counted twice. Shown as a bar in the
+  detail panel and the dashboard's epic rows, and as a ring icon in the sidebar.
+- **Live dashboard** — like the `backlog` CLI's dashboard: totals, status /
+  priority / type bar charts, and sprint (story points) and epic (tasks done)
+  progress. It is built from the parsed tasks, so it updates live as `.backlog/`
+  changes. Open it from the dashboard button in the view title (it asks which
+  project when there are several). Click a sprint or epic to open it;
+  **Open backlog.md** shows the raw file.
+- **Detail view** — click any task, epic, or sprint to open a panel with
   every parsed field: status, type, priority, severity, assignee, labels,
   components, story points, dates, and dependency relations (`depends_on`,
-  `blocks`, `related_to`, children). Related items are clickable.
+  `blocks`, `related_to`, children, plus the reverse "Blocked by"). Parent, epic,
+  sprint, every relation and task IDs written in the description are clickable;
+  references to items that do not exist are shown struck through.
+- **Description editing** — the description and acceptance criteria are rendered
+  as GitHub-flavored markdown (task lists, tables, strikethrough, autolinks).
+  **Edit** turns it into a text box; **Save** rewrites only the task's
+  `## Description` section (or an epic's body), leaving the frontmatter and
+  other sections untouched. Saving is refused while the file has unsaved
+  changes in an editor.
 - **Tree search** — filter the sidebar by task ID, summary, or label. Click the
   search icon (or run **Backlog: Search Tasks**) and type: the tree updates live,
-  status groups show matching/total counts (e.g. `Todo (2/5)`), and epics/sprints
-  only appear when they contain a match. Press Enter to keep the filter or Esc to
+  groups show matching/total counts (e.g. `Todo (2/5)`), and groups, epics,
+  sprints and projects only appear when they contain a match. Press Enter to keep the filter or Esc to
   clear it.
 - **Status / priority filter** — click the filter icon (or run
   **Backlog: Filter by Status/Priority**) for a multi-select picker of statuses
@@ -35,6 +75,15 @@ network calls. It just reads markdown files with YAML frontmatter.
   underlying `tasks/<ID>.md` file.
 - **Status bar** — running counts of Todo / In Progress / Done tasks.
 
+## Demo backlog
+
+`demo/` holds a backlog that exercises every case: all statuses, types,
+priorities, severities and story-point values, parent/child and dependency
+links (including a missing reference), empty and minimal files, an empty epic,
+and an external `backend` project that still uses the legacy `project.md`
+format. Run **Run Extension (demo backlog)** from the debug view to open it.
+It is excluded from the VSIX.
+
 ## The `.backlog` format
 
 Mirrors the `backlog` repo's model exactly (`model/task.go`, `model/backlog.go`):
@@ -48,6 +97,10 @@ Mirrors the `backlog` repo's model exactly (`model/task.go`, `model/backlog.go`)
 ├── epics/            # one markdown file per epic
 └── sprints/          # one markdown file per sprint
 ```
+
+The legacy `project.md` format (`id:` plus `external_projects: {name: {repo, backlog}}`)
+is also read: the project prefix is derived from task filenames, as the `backlog`
+CLI does. Unlike the CLI, the extension does not rewrite the file.
 
 A task file is YAML frontmatter between `---` separators plus a markdown body:
 
@@ -111,9 +164,9 @@ Parser behavior mirrors the Go implementation:
   `type: epic` tasks to its flat task list (used for health checks and search);
   this extension keeps epics separate so each item appears exactly once, and
   status counts therefore count real tasks only.
-- `backlog.md` is offered as a one-click open (read-only) instead of being
-  re-rendered by the extension — the dashboard is a generated artifact of the
-  format and the extension never writes to `.backlog/`.
+- The dashboard is computed from the parsed tasks rather than from `backlog.md`,
+  which is a generated artifact that can be stale; the raw file is still one
+  click away.
 
 ## Commands
 
@@ -123,9 +176,10 @@ Parser behavior mirrors the Go implementation:
 | `Backlog: Search Tasks` | Open the tree-search box (filter by ID, summary, label) |
 | `Backlog: Filter by Status/Priority` | Multi-select picker to narrow the tree by state |
 | `Backlog: Clear Filters` | Remove the active text, status, and priority filters |
+| `Backlog: Group By…` | Group the sidebar by status, epic, sprint, priority, or assignee |
 | `Backlog: Open Detail View` | Open the parsed detail panel for the selected item |
 | `Backlog: Open Task File` | Open the source markdown file for the selected item |
-| `Backlog: Open Dashboard` | Open `.backlog/backlog.md` |
+| `Backlog: Open Dashboard` | Open the live dashboard panel (pick a project when there are several) |
 
 The view auto-activates on startup when the workspace contains a `.backlog`
 folder; otherwise it shows an empty-state hint.

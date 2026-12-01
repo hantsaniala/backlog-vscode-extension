@@ -2,9 +2,18 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
-import { BacklogNode, BacklogTreeProvider } from "./backlogProvider";
-import { BacklogDetailPanel, buildDetailItem, DetailItem } from "./detailPanel";
-import { findBacklogRoot, loadBacklog, statusCounts, taskByID } from "./parser";
+import { BacklogNode, BacklogTreeProvider, folderLabel, PriorityDecorationProvider } from "./backlogProvider";
+import { renderDashboardHtml } from "./dashboard";
+import { GROUP_BY_LABELS, GroupBy } from "./grouping";
+import { BacklogDetailPanel, buildDetailItem, DetailItem, getNonce } from "./detailPanel";
+import {
+  findBacklogRoot,
+  findBacklogRoots,
+  loadBacklog,
+  replaceSection,
+  statusCounts,
+  taskByID,
+} from "./parser";
 import {
   Backlog,
   Epic,
@@ -26,24 +35,36 @@ let treeProvider: BacklogTreeProvider;
 let treeView: vscode.TreeView<BacklogNode>;
 let statusBar: vscode.StatusBarItem;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
-let currentRoot: string | null = null;
+let dashboardPanel: vscode.WebviewPanel | undefined;
+/** `.backlog` root of the project the dashboard shows. */
+let dashboardRoot: string | undefined;
 
 type BacklogItem = Task | Epic | Sprint;
+
+/** An item and the loaded backlog (project) it was found in. */
+interface Found {
+  item: BacklogItem;
+  backlog: Backlog;
+}
 
 export function activate(extensionContext: vscode.ExtensionContext): void {
   context = extensionContext;
 
-  treeProvider = new BacklogTreeProvider();
+  treeProvider = new BacklogTreeProvider(path.join(context.globalStorageUri.fsPath, "icons"));
   treeView = vscode.window.createTreeView("backlog.tree", {
     treeDataProvider: treeProvider,
     showCollapseAll: true,
   });
-  context.subscriptions.push(treeView);
+  context.subscriptions.push(
+    treeView,
+    vscode.window.registerFileDecorationProvider(new PriorityDecorationProvider())
+  );
 
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 60);
   statusBar.command = "backlog.tree.focus";
   context.subscriptions.push(statusBar);
 
+  setGroupBy(context.workspaceState.get<GroupBy>("backlog.groupBy", "status"));
   updateFilterContext();
 
   context.subscriptions.push(
@@ -67,16 +88,23 @@ export function activate(extensionContext: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("backlog.openFile", (arg?: unknown) => {
       void openFile(arg);
     }),
-    vscode.commands.registerCommand("backlog.openDashboard", () => {
-      void openDashboard();
-    })
+    vscode.commands.registerCommand("backlog.openDashboard", (arg?: unknown) => {
+      void openDashboard(arg);
+    }),
+    vscode.commands.registerCommand("backlog.groupBy", () => {
+      void pickGroupBy();
+    }),
+    vscode.commands.registerCommand(
+      "backlog.saveDescription",
+      (arg: { id: string; kind: string; text: string }) => saveDescription(arg)
+    )
   );
 
   // Watch every workspace folder for .backlog changes (including creation of
   // the folder itself) and re-parse on any change.
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
     const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(folder, ".backlog/**")
+      new vscode.RelativePattern(folder, "**/.backlog/**")
     );
     watcher.onDidCreate(scheduleReload, null, context.subscriptions);
     watcher.onDidChange(scheduleReload, null, context.subscriptions);
@@ -97,66 +125,72 @@ function scheduleReload(): void {
   }, 250);
 }
 
-interface RootFinding {
-  root: string;
-}
-
-function findWorkspaceBacklogRoot(): RootFinding | null {
-  const folders = vscode.workspace.workspaceFolders;
-  if (!folders || folders.length === 0) return null;
-  for (const folder of folders) {
-    const root = findBacklogRoot(folder.uri.fsPath);
-    if (root) return { root };
+/**
+ * Every `.backlog` below each workspace folder; a folder with none below it
+ * falls back to the nearest `.backlog` above it (the old behavior).
+ */
+function findWorkspaceBacklogRoots(): string[] {
+  const roots = new Set<string>();
+  for (const folder of vscode.workspace.workspaceFolders ?? []) {
+    const below = findBacklogRoots(folder.uri.fsPath);
+    const above = below.length ? null : findBacklogRoot(folder.uri.fsPath);
+    for (const root of above ? [above] : below) roots.add(root);
   }
-  return null;
+  return [...roots];
 }
 
 async function reload(): Promise<void> {
-  const found = findWorkspaceBacklogRoot();
-  if (!found) {
-    currentRoot = null;
-    treeProvider.setBacklog(null);
-    treeView.message = NO_BACKLOG_MESSAGE;
+  const backlogs: Backlog[] = [];
+  const errors: string[] = [];
+  for (const root of findWorkspaceBacklogRoots()) {
+    // One broken project must not hide the others.
+    try {
+      backlogs.push(loadBacklog(root));
+    } catch (err) {
+      errors.push(`${root}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  treeProvider.setBacklogs(backlogs);
+  const failed = errors.length ? `Failed to load .backlog: ${errors.join("; ")}` : undefined;
+
+  if (backlogs.length === 0) {
+    treeView.message = failed ?? NO_BACKLOG_MESSAGE;
     statusBar.hide();
     return;
   }
+  treeView.message = searchMessage() ?? failed;
 
-  try {
-    const backlog = loadBacklog(found.root);
-    currentRoot = found.root;
-    treeProvider.setBacklog(backlog);
-    treeView.message = searchMessage();
-
-    const counts = statusCounts(backlog.allTasks);
-    statusBar.text = `$(checklist) Backlog — Todo ${counts.todo} · In Progress ${counts["in-progress"]} · Done ${counts.done}`;
-    statusBar.tooltip = `Backlog at ${found.root}\nClick to open the Backlog view`;
-    statusBar.show();
-  } catch (err) {
-    treeView.message = `Failed to load .backlog: ${err instanceof Error ? err.message : String(err)}`;
-    statusBar.hide();
-  }
+  // A project that is both found on its own and linked as an external counts once.
+  const unique = new Map<string, Task>();
+  for (const b of backlogs) for (const t of b.allTasks) unique.set(`${t.projectID}:${t.id}`, t);
+  const counts = statusCounts([...unique.values()]);
+  statusBar.text = `$(checklist) Backlog — Todo ${counts.todo} · In Progress ${counts["in-progress"]} · Done ${counts.done}`;
+  statusBar.tooltip = `Backlog at ${backlogs.map((b) => b.current.root).join("\n")}\nClick to open the Backlog view`;
+  statusBar.show();
+  renderDashboard();
 }
 
-function resolveItem(arg: unknown): BacklogItem | undefined {
-  if (typeof arg === "string") {
-    const backlog = treeProvider.getBacklog();
-    if (!backlog) return undefined;
-    return taskByID(backlog.allTasks, backlog.allEpics, arg) ?? findSprint(backlog, arg);
-  }
+/**
+ * Resolve a command argument (an id, a tree node, or {id, kind}) to an item,
+ * searching every loaded project in order.
+ */
+function findItem(arg: unknown): Found | undefined {
+  let id: unknown = arg;
+  let sprintOnly = false;
+  let fromObject = false;
   if (arg && typeof arg === "object") {
-    const node = arg as Partial<BacklogNode>;
-    if (node.task) return node.task;
-    if (node.epic) return node.epic;
-    if (node.sprint) return node.sprint;
-    const withId = arg as { id?: unknown; kind?: unknown };
-    if (typeof withId.id === "string") {
-      const backlog = treeProvider.getBacklog();
-      if (!backlog) return undefined;
-      if (withId.kind === "sprint") {
-        return findSprint(backlog, withId.id);
-      }
-      return taskByID(backlog.allTasks, backlog.allEpics, withId.id);
-    }
+    const node = arg as Partial<BacklogNode> & { id?: unknown; kind?: unknown };
+    const direct = node.task ?? node.epic ?? node.sprint;
+    id = direct ? direct.id : node.id;
+    sprintOnly = !!node.sprint || node.kind === "sprint";
+    fromObject = true;
+  }
+  if (typeof id !== "string") return undefined;
+  for (const backlog of treeProvider.getBacklogs()) {
+    const item = sprintOnly
+      ? findSprint(backlog, id)
+      : taskByID(backlog.allTasks, backlog.allEpics, id) ?? (fromObject ? undefined : findSprint(backlog, id));
+    if (item) return { item, backlog };
   }
   return undefined;
 }
@@ -170,8 +204,7 @@ function findSprint(backlog: Backlog, id: string): Sprint | undefined {
  * there is something to show, or a "no tasks match" hint.
  */
 function searchMessage(): string | undefined {
-  const backlog = treeProvider.getBacklog();
-  if (!backlog) return undefined;
+  if (treeProvider.getBacklogs().length === 0) return undefined;
   if (!treeProvider.hasActiveFilter()) return undefined;
   if (treeProvider.visibleTaskCount() > 0) return undefined;
   const text = treeProvider.getFilter().trim();
@@ -182,7 +215,7 @@ function searchMessage(): string | undefined {
 
 /** Set the view-header message: filter hint, empty state, or nothing. */
 function refreshMessage(): void {
-  treeView.message = treeProvider.getBacklog() ? searchMessage() : NO_BACKLOG_MESSAGE;
+  treeView.message = treeProvider.getBacklogs().length ? searchMessage() : NO_BACKLOG_MESSAGE;
 }
 
 /** Keep the `backlog.filterActive` context key in sync with the filters. */
@@ -195,8 +228,7 @@ function updateFilterContext(): void {
 }
 
 async function startSearch(): Promise<void> {
-  const backlog = treeProvider.getBacklog();
-  if (!backlog) {
+  if (treeProvider.getBacklogs().length === 0) {
     void vscode.window.showInformationMessage(
       "No .backlog folder found in this workspace."
     );
@@ -230,8 +262,7 @@ async function startSearch(): Promise<void> {
 }
 
 async function startStateFilter(): Promise<void> {
-  const backlog = treeProvider.getBacklog();
-  if (!backlog) {
+  if (treeProvider.getBacklogs().length === 0) {
     void vscode.window.showInformationMessage(
       "No .backlog folder found in this workspace."
     );
@@ -284,48 +315,79 @@ async function startStateFilter(): Promise<void> {
 }
 
 async function openDetail(id?: unknown): Promise<void> {
-  const backlog = treeProvider.getBacklog();
-  if (!backlog) {
+  if (treeProvider.getBacklogs().length === 0) {
     void vscode.window.showInformationMessage(
       "No .backlog folder found in this workspace."
     );
     return;
   }
-  const item = resolveItem(id);
-  if (!item) {
+  const found = findItem(id);
+  if (!found) {
     void vscode.window.showInformationMessage(
       "Select a task, epic, or sprint in the Backlog view."
     );
     return;
   }
-  const detail: DetailItem = buildDetailItem(item, backlog);
+  const detail: DetailItem = buildDetailItem(found.item, found.backlog);
   BacklogDetailPanel.createOrShow(context.extensionUri, detail);
 }
 
+/** Absolute path of an item's file, in whichever project (current or external) owns it. */
+function sourcePath(backlog: Backlog, item: BacklogItem): string | undefined {
+  for (const snap of [backlog.current, ...backlog.externals]) {
+    if (snap.tasks.get(item.id) === item) return path.join(snap.root, "tasks", item.filename);
+    if (snap.epics.get(item.id) === item) return path.join(snap.root, "epics", item.filename);
+    if (snap.sprints.includes(item as Sprint)) return path.join(snap.root, "sprints", item.filename);
+  }
+  return undefined;
+}
+
+/** Write an edited description back: the task's "## Description" section, or an epic's whole body. */
+async function saveDescription(arg: { id: string; kind: string; text: string }): Promise<void> {
+  const found = findItem(arg);
+  const file = found && arg.kind !== "sprint" ? sourcePath(found.backlog, found.item) : undefined;
+  if (!file) {
+    void vscode.window.showWarningMessage(`Cannot find the source file for ${arg.id}.`);
+    return;
+  }
+  // Writing under an editor with unsaved changes would make VS Code show a save conflict.
+  if (vscode.workspace.textDocuments.some((d) => d.uri.fsPath === file && d.isDirty)) {
+    void vscode.window.showWarningMessage(
+      `${path.basename(file)} has unsaved changes in an editor. Save or revert them first.`
+    );
+    return;
+  }
+  try {
+    // Re-read at save time so changes made elsewhere since the panel opened are kept.
+    const content = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, replaceSection(content, arg.kind === "task" ? "## Description" : null, arg.text));
+  } catch (err) {
+    void vscode.window.showErrorMessage(
+      `Failed to save ${arg.id}: ${err instanceof Error ? err.message : String(err)}`
+    );
+    return;
+  }
+  await reload();
+  await openDetail(arg.id);
+}
+
 async function openFile(arg?: unknown): Promise<void> {
-  if (!currentRoot) {
+  if (treeProvider.getBacklogs().length === 0) {
     void vscode.window.showInformationMessage(
       "No .backlog folder found in this workspace."
     );
     return;
   }
-  const item = resolveItem(arg);
-  if (!item) {
+  const found = findItem(arg);
+  if (!found) {
     void vscode.window.showInformationMessage(
       "Select a task, epic, or sprint in the Backlog view."
     );
     return;
   }
-  const candidates = [
-    path.join(currentRoot, "tasks", item.filename),
-    path.join(currentRoot, "epics", item.filename),
-    path.join(currentRoot, "sprints", item.filename),
-  ];
-  const file = candidates.find((p) => fs.existsSync(p));
-  if (!file) {
-    void vscode.window.showWarningMessage(
-      `Source file for ${item.id} not found under ${currentRoot}.`
-    );
+  const file = sourcePath(found.backlog, found.item);
+  if (!file || !fs.existsSync(file)) {
+    void vscode.window.showWarningMessage(`Source file for ${found.item.id} not found.`);
     return;
   }
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
@@ -335,22 +397,90 @@ async function openFile(arg?: unknown): Promise<void> {
   });
 }
 
-async function openDashboard(): Promise<void> {
-  if (!currentRoot) {
+function setGroupBy(groupBy: GroupBy): void {
+  const mode = groupBy in GROUP_BY_LABELS ? groupBy : "status";
+  treeProvider.setGroupBy(mode);
+  treeView.description = `by ${GROUP_BY_LABELS[mode].toLowerCase()}`;
+}
+
+async function pickGroupBy(): Promise<void> {
+  const current = treeProvider.getGroupBy();
+  const picked = await vscode.window.showQuickPick(
+    (Object.keys(GROUP_BY_LABELS) as GroupBy[]).map((mode) => ({
+      label: GROUP_BY_LABELS[mode],
+      description: mode === current ? "current" : undefined,
+      mode,
+    })),
+    { title: "Backlog: Group By", placeHolder: "Group the sidebar tasks by…" }
+  );
+  if (!picked) return;
+  setGroupBy(picked.mode);
+  await context.workspaceState.update("backlog.groupBy", picked.mode);
+}
+
+/**
+ * Open the dashboard for a project: the one given (a root path or a project
+ * tree node), the only one, or one picked from a list.
+ */
+async function openDashboard(arg?: unknown): Promise<void> {
+  const backlogs = treeProvider.getBacklogs();
+  if (backlogs.length === 0) {
     void vscode.window.showInformationMessage(
       "No .backlog folder found in this workspace."
     );
     return;
   }
-  const dashboard = path.join(currentRoot, "backlog.md");
-  if (!fs.existsSync(dashboard)) {
-    void vscode.window.showInformationMessage(
-      "No backlog.md dashboard found in the .backlog folder."
+  const given = typeof arg === "string" ? arg : (arg as Partial<BacklogNode> | undefined)?.backlog?.current.root;
+  let backlog = backlogs.find((b) => b.current.root === given) ?? (backlogs.length === 1 ? backlogs[0] : undefined);
+  if (!backlog) {
+    const picked = await vscode.window.showQuickPick(
+      backlogs.map((b) => ({
+        label: folderLabel(b.current.root),
+        description: [b.current.config.name, b.current.config.project_id].filter(Boolean).join(" · "),
+        detail: b.current.root,
+        b,
+      })),
+      { title: "Backlog: Open Dashboard", placeHolder: "Which project?" }
     );
+    if (!picked) return;
+    backlog = picked.b;
+  }
+  dashboardRoot = backlog.current.root;
+  if (dashboardPanel) {
+    dashboardPanel.reveal();
+    renderDashboard();
     return;
   }
-  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(dashboard));
-  await vscode.window.showTextDocument(doc, { preview: true });
+  dashboardPanel = vscode.window.createWebviewPanel(
+    "backlogDashboard",
+    "Backlog: Dashboard",
+    vscode.ViewColumn.Active,
+    { enableScripts: true, localResourceRoots: [] }
+  );
+  dashboardPanel.onDidDispose(() => (dashboardPanel = undefined), null, context.subscriptions);
+  dashboardPanel.webview.onDidReceiveMessage(
+    (message: { type: string; id?: string }) => {
+      if (message.type === "openTask" && message.id) {
+        void vscode.commands.executeCommand("backlog.openDetail", message.id);
+      } else if (message.type === "openMarkdown" && dashboardRoot) {
+        void vscode.window.showTextDocument(vscode.Uri.file(path.join(dashboardRoot, "backlog.md")));
+      }
+    },
+    null,
+    context.subscriptions
+  );
+  renderDashboard();
+}
+
+/** Re-render the open dashboard from the latest parse (called on every reload). */
+function renderDashboard(): void {
+  const backlog = treeProvider.getBacklogs().find((b) => b.current.root === dashboardRoot);
+  if (!dashboardPanel || !backlog) return;
+  dashboardPanel.webview.html = renderDashboardHtml(backlog, {
+    nonce: getNonce(),
+    cspSource: dashboardPanel.webview.cspSource,
+    hasMarkdown: fs.existsSync(path.join(backlog.current.root, "backlog.md")),
+  });
 }
 
 export function deactivate(): void {

@@ -134,6 +134,30 @@ export function extractSection(body: string, header: string): string {
   return out.join("\n").trim();
 }
 
+/**
+ * File content with the "## header" section set to text (or, with header null,
+ * the whole body). Frontmatter and every other section are kept byte for byte.
+ */
+export function replaceSection(content: string, header: string | null, text: string): string {
+  const split = splitFrontmatter(content);
+  if (!split) throw new Error("missing frontmatter");
+  const head = content.slice(0, content.length - split.body.length);
+  const value = text.trim();
+  if (header === null) return `${head}\n${value}\n`;
+
+  const lines = split.body.split("\n");
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start === -1) {
+    // shortcut: a missing section is appended at the end, not placed after ## Summary.
+    return `${head}${split.body.trimEnd()}\n${header}\n${value}\n`;
+  }
+  let end = lines.findIndex((l, i) => i > start && l.trim().startsWith("## "));
+  if (end === -1) end = lines.length;
+  const tail = lines.slice(end);
+  const out = [...lines.slice(0, start + 1), ...(value ? [value] : []), ...tail].join("\n");
+  return head + out + (tail.length ? "" : "\n");
+}
+
 function asStringArray(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value.map((v) => String(v));
@@ -234,12 +258,71 @@ export function loadProjectConfig(configPath: string): ProjectConfig {
   if (!split) {
     throw new Error(`missing frontmatter in ${configPath}`);
   }
-  const parsed = (parseYaml(split.frontmatter) ?? {}) as Partial<ProjectConfig>;
+  const raw = (parseYaml(split.frontmatter) ?? {}) as Record<string, unknown>;
+  const backlogRoot = path.dirname(configPath);
+  const projectRoot = path.dirname(backlogRoot);
+
+  // Old format (`id:` + `external_projects: {name: {repo, backlog}}`) is migrated
+  // in memory, mirroring Go's model/legacy.go. Unlike Go, the file is never rewritten.
+  const external_projects: Record<string, string> = {};
+  const ext = raw.external_projects;
+  if (ext && typeof ext === "object") {
+    for (const [key, v] of Object.entries(ext as Record<string, unknown>)) {
+      if (typeof v === "string") {
+        external_projects[key] = v;
+        continue;
+      }
+      const backlog = (v as { backlog?: unknown } | null)?.backlog;
+      if (typeof backlog !== "string" || backlog === "") continue;
+      const rel = backlog.replace(/\/$/, "");
+      external_projects[externalPrefix(resolvePath(projectRoot, rel), key)] = rel;
+    }
+  }
+
+  const project_id =
+    (typeof raw.project_id === "string" && raw.project_id) ||
+    deriveLegacyPrefix(backlogRoot, typeof raw.id === "string" ? raw.id : "") ||
+    "PROJ";
   return {
-    project_id: parsed.project_id ?? "PROJ",
-    name: parsed.name ?? "",
-    external_projects: parsed.external_projects ?? {},
+    project_id,
+    name: typeof raw.name === "string" ? raw.name : "",
+    external_projects,
   };
+}
+
+/** project_id of the backlog at dir: configured if migrated, else what its migration derives. */
+function externalPrefix(dir: string, fallback: string): string {
+  try {
+    const split = splitFrontmatter(fs.readFileSync(path.join(dir, "project.md"), "utf8"));
+    const raw = (split && parseYaml(split.frontmatter)) as Record<string, unknown> | null;
+    if (raw && typeof raw.project_id === "string" && raw.project_id) return raw.project_id;
+    if (raw && typeof raw.id === "string" && raw.id) fallback = raw.id;
+  } catch {
+    // Missing or broken external project: fall through to the derivation.
+  }
+  return deriveLegacyPrefix(dir, fallback);
+}
+
+/** Most common task filename prefix (APP in APP-TASK-001.md); ties go to the alphabetically first. */
+function deriveLegacyPrefix(backlogRoot: string, fallback: string): string {
+  const counts = new Map<string, number>();
+  let best = "";
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(path.join(backlogRoot, "tasks"), { withFileTypes: true });
+  } catch {
+    // No tasks/ directory.
+  }
+  for (const e of entries) {
+    const i = e.name.indexOf("-");
+    if (e.isDirectory() || !e.name.endsWith(".md") || i <= 0) continue;
+    const p = e.name.slice(0, i);
+    const n = (counts.get(p) ?? 0) + 1;
+    counts.set(p, n);
+    const b = counts.get(best) ?? 0;
+    if (n > b || (n === b && p < best)) best = p;
+  }
+  return best || fallback.toUpperCase();
 }
 
 export function loadProject(backlogRoot: string): ProjectSnapshot {
@@ -361,6 +444,33 @@ export function loadBacklog(backlogRoot: string): Backlog {
   linkEpicChildren(allEpics, allTasks);
 
   return { current, externals, allTasks, allEpics };
+}
+
+const SKIP_DIRS = new Set(["node_modules", "vendor", "dist", "build", "out", "target"]);
+
+/**
+ * Every `.backlog` folder at or below dir, sorted. Hidden folders, dependency
+ * and build folders are skipped, and a `.backlog` is not searched inside.
+ */
+export function findBacklogRoots(dir: string, maxDepth = 4): string[] {
+  const found: string[] = [];
+  const walk = (current: string, depth: number) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return; // unreadable folder
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const full = path.join(current, e.name);
+      if (e.name === ".backlog") found.push(full);
+      // shortcut: depth-limited walk, raise maxDepth if backlogs live deeper.
+      else if (!e.name.startsWith(".") && !SKIP_DIRS.has(e.name) && depth < maxDepth) walk(full, depth + 1);
+    }
+  };
+  walk(dir, 0);
+  return found.sort();
 }
 
 export function findBacklogRoot(start: string): string | null {
