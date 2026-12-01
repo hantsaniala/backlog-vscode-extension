@@ -23,7 +23,7 @@ import {
   tasksByStatus,
   validStoryPoints,
 } from "../parser";
-import { escapeHtml, renderDashboardHtml, renderMarkdown } from "../dashboard";
+import { escapeHtml, linkIds, renderDashboardHtml, renderMarkdown } from "../dashboard";
 import { labelOf, STATUS_LABELS } from "../types";
 import { childProgress, groupTasks, nestTasks } from "../grouping";
 
@@ -553,5 +553,24 @@ describe("sidebar grouping", () => {
     const a = { ...base, id: "A", parent: "B", children: [] };
     const b = { ...base, id: "B", parent: "A", children: [] };
     expect(nestTasks([a, b]).roots.length).toBeGreaterThan(0);
+  });
+});
+
+describe("linkIds (clickable ids in descriptions)", () => {
+  const ids = new Set(["T-1", "T-12", "EPIC-1", "SELF-1"]);
+  const btn = (id: string) => `<button class="rel" data-id="${id}">${id}</button>`;
+
+  test("links known ids in text and inline code, not inside longer ids", () => {
+    const html = linkIds(renderMarkdown("See T-1, `T-12` and T-123 or XT-1."), ids);
+    expect(html).toContain(`See ${btn("T-1")}, <code>${btn("T-12")}</code> and T-123 or XT-1.`);
+  });
+
+  test("leaves code blocks, link text, attributes and the item itself alone", () => {
+    const html = renderMarkdown("SELF-1 [T-1](https://x/T-1)\n\n```\nT-1\n```\nEPIC-1");
+    const out = linkIds(html, ids, "SELF-1");
+    expect(out).toContain('<a href="https://x/T-1">T-1</a>');
+    expect(out).toContain("<pre><code>T-1\n</code></pre>");
+    expect(out).toContain(btn("EPIC-1"));
+    expect(out).not.toContain(btn("SELF-1"));
   });
 });

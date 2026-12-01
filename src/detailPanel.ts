@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 
-import { escapeHtml, renderMarkdown, sprintPoints } from "./dashboard";
+import { escapeHtml, linkIds, renderMarkdown, sprintPoints } from "./dashboard";
 import { extractSection } from "./parser";
 import {
   Backlog,
@@ -16,6 +16,8 @@ import {
 export interface DetailField {
   label: string;
   value: string;
+  /** The value is an item id (parent, epic, sprint) and renders as a link. */
+  link?: boolean;
 }
 
 export interface DetailRelation {
@@ -38,9 +40,25 @@ export interface DetailItem {
   components: string[];
   fields: DetailField[];
   relations: DetailRelation[];
+  /** Every task, epic and sprint id (and sprint name) that can be opened. */
+  knownIds: string[];
 }
 
 export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): DetailItem {
+  const knownIds = [
+    ...backlog.allTasks.map((t) => t.id),
+    ...backlog.allEpics.keys(),
+    ...backlog.current.sprints.flatMap((s) => [s.id, s.name]),
+  ];
+  return { ...buildItem(item, backlog), knownIds };
+}
+
+/** Ids from both directions: the task's own list plus tasks pointing back at it. */
+function both(own: string[], others: Task[], pointsBack: (t: Task) => boolean): string[] {
+  return [...new Set([...own, ...others.filter(pointsBack).map((t) => t.id)])];
+}
+
+function buildItem(item: Task | Epic | Sprint, backlog: Backlog): Omit<DetailItem, "knownIds"> {
   if ("summary" in item) {
     const task = item as Task;
     const fields: DetailField[] = [
@@ -55,20 +73,24 @@ export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): D
       { label: "Assignee", value: task.assignee ?? "—" },
       { label: "Reporter", value: task.reporter ?? "—" },
       { label: "Story points", value: task.story_points != null ? String(task.story_points) : "—" },
-      { label: "Sprint", value: task.sprint ?? "—" },
-      { label: "Epic", value: task.epic ?? "—" },
+      { label: "Sprint", value: task.sprint ?? "—", link: true },
+      { label: "Epic", value: task.epic ?? "—", link: true },
       { label: "Due date", value: task.due_date ?? "—" },
       { label: "Created", value: task.created ?? "—" },
       { label: "Updated", value: task.updated ?? "—" },
       { label: "Fix version", value: task.fix_version ?? "—" },
       { label: "Resolution", value: task.resolution ?? "—" },
-      { label: "Parent", value: task.parent ?? "—" }
+      { label: "Parent", value: task.parent ?? "—", link: true }
     );
+    const all = backlog.allTasks;
     const relations: DetailRelation[] = [
+      { label: "Parent", ids: task.parent ? [task.parent] : [] },
+      { label: "Epic", ids: task.epic ? [task.epic] : [] },
       { label: "Depends on", ids: task.depends_on },
+      { label: "Blocked by", ids: all.filter((t) => t.blocks.includes(task.id)).map((t) => t.id) },
       { label: "Blocks", ids: task.blocks },
-      { label: "Related to", ids: task.related_to },
-      { label: "Children", ids: task.children },
+      { label: "Related to", ids: both(task.related_to, all, (t) => t.related_to.includes(task.id)) },
+      { label: "Children", ids: both(task.children, all, (t) => t.parent === task.id) },
     ].filter((r) => r.ids.length > 0);
 
     return {
@@ -219,8 +241,15 @@ export class BacklogDetailPanel {
       ...item.components.map((c) => `<span class="chip chip-component">${escapeHtml(c)}</span>`),
     ].join("");
 
+    const known = new Set(item.knownIds);
+    // A reference to an item that does not exist is shown struck through, not as a dead link.
+    const ref = (id: string) =>
+      known.has(id)
+        ? `<button class="rel" data-id="${escapeHtml(id)}">${escapeHtml(id)}</button>`
+        : `<span class="ref-missing" title="Not found in this backlog">${escapeHtml(id)}</span>`;
+
     const fieldsHtml = item.fields
-      .map((f) => `<div class="field"><span class="field-label">${escapeHtml(f.label)}</span><span class="field-value">${escapeHtml(f.value)}</span></div>`)
+      .map((f) => `<div class="field"><span class="field-label">${escapeHtml(f.label)}</span><span class="field-value">${f.link && f.value !== "—" ? ref(f.value) : escapeHtml(f.value)}</span></div>`)
       .join("");
 
     const relationsHtml = item.relations
@@ -229,7 +258,7 @@ export class BacklogDetailPanel {
         <div class="relation">
           <span class="relation-label">${escapeHtml(r.label)}</span>
           <span class="relation-chips">
-            ${r.ids.map((id) => `<button class="rel" data-id="${escapeHtml(id)}">${escapeHtml(id)}</button>`).join("")}
+            ${r.ids.map(ref).join("")}
           </span>
         </div>`
       )
@@ -290,6 +319,9 @@ export class BacklogDetailPanel {
   .relation-label { color: var(--muted); font-size: 12px; margin-right: 10px; }
   .rel { background: transparent; color: var(--accent); border: 1px solid var(--border); border-radius: 10px; padding: 2px 9px; margin: 2px 4px 2px 0; font-size: 11px; font-family: var(--vscode-editor-font-family, monospace); cursor: pointer; }
   .rel:hover { background: var(--vscode-list-hoverBackground); border-color: var(--accent); }
+  .field-value .rel { margin: 0; }
+  .markdown .rel { margin: 0 1px; padding: 0 6px; font-size: 0.92em; }
+  .ref-missing { display: inline-block; margin: 2px 4px 2px 0; padding: 2px 9px; font-size: 11px; font-family: var(--vscode-editor-font-family, monospace); color: var(--muted); text-decoration: line-through; }
   .criteria { list-style: none; padding: 0; margin: 6px 0; }
   .criteria li { padding: 3px 0; }
   .crit-box { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border); border-radius: 3px; margin-right: 8px; text-align: center; font-size: 10px; line-height: 13px; color: #1e7a34; }
@@ -332,7 +364,7 @@ export class BacklogDetailPanel {
   ${chips ? `<div class="chips">${chips}</div>` : ""}
 
   ${item.kind !== "sprint" ? `<h2>Description <button class="edit" id="edit-desc">Edit</button></h2>
-  <div class="section markdown" id="desc-view">${item.description ? renderMarkdown(item.description) : '<p class="muted">No description.</p>'}</div>
+  <div class="section markdown" id="desc-view">${item.description ? linkIds(renderMarkdown(item.description), known, item.id) : '<p class="muted">No description.</p>'}</div>
   <div id="desc-edit" hidden>
     <textarea id="desc-text" rows="14" spellcheck="true">${escapeHtml(item.description)}</textarea>
     <div class="edit-actions"><button class="action" id="desc-save">Save</button> <button class="action secondary" id="desc-cancel">Cancel</button></div>

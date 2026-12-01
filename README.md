@@ -42,7 +42,9 @@ files with YAML frontmatter.
 - **Detail view** — click any task, epic, or sprint to open a panel with
   every parsed field: status, type, priority, severity, assignee, labels,
   components, story points, dates, and dependency relations (`depends_on`,
-  `blocks`, `related_to`, children). Related items are clickable.
+  `blocks`, `related_to`, children, plus the reverse "Blocked by"). Parent, epic,
+  sprint, every relation and task IDs written in the description are clickable;
+  references to items that do not exist are shown struck through.
 - **Description editing** — the description is rendered as GitHub-flavored
   markdown (task lists, tables, strikethrough, autolinks).
   **Edit** turns it into a text box; **Save** rewrites only the task's

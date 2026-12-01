@@ -37,6 +37,29 @@ export function renderMarkdown(text: string): string {
   return marked.parse(text, { gfm: true, async: false });
 }
 
+/**
+ * Turn known item ids found in rendered HTML text into clickable buttons.
+ * Tags, link text and code blocks are left alone; `self` is never linked.
+ */
+export function linkIds(html: string, ids: Set<string>, self = ""): string {
+  const targets = [...ids].filter((id) => id && id !== self).sort((a, b) => b.length - a.length);
+  if (targets.length === 0) return html;
+  const escaped = targets.map((id) => escapeHtml(id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(`(?<![\\w-])(${escaped.join("|")})(?![\\w-])`, "g");
+  let skip = 0;
+  return html
+    .split(/(<[^>]+>)/)
+    .map((part) => {
+      if (part.startsWith("<")) {
+        if (/^<(a|pre)[\s>]/i.test(part)) skip++;
+        else if (/^<\/(a|pre)>/i.test(part)) skip = Math.max(0, skip - 1);
+        return part;
+      }
+      return skip ? part : part.replace(pattern, (id) => `<button class="rel" data-id="${id}">${id}</button>`);
+    })
+    .join("");
+}
+
 export function sprintPoints(tasks: Task[], sprint: Sprint): { total: number; completed: number } {
   let total = 0;
   let completed = 0;
