@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 
+import { escapeHtml, sprintPoints } from "./dashboard";
 import { extractSection } from "./parser";
 import {
   Backlog,
@@ -36,18 +37,6 @@ export interface DetailItem {
   components: string[];
   fields: DetailField[];
   relations: DetailRelation[];
-}
-
-function sprintPoints(tasks: Task[], sprint: Sprint): { total: number; completed: number } {
-  let total = 0;
-  let completed = 0;
-  for (const task of tasks) {
-    if (task.sprint !== sprint.id && task.sprint !== sprint.name) continue;
-    const points = task.story_points ?? 0;
-    total += points;
-    if (task.status === "done") completed += points;
-  }
-  return { total, completed };
 }
 
 export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): DetailItem {
@@ -151,15 +140,6 @@ export function buildDetailItem(item: Task | Epic | Sprint, backlog: Backlog): D
     ],
     relations: epic.children.length > 0 ? [{ label: "Tasks", ids: epic.children.map((c) => c.id) }] : [],
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 /** Lightweight markdown-ish rendering: lists and line breaks only. */
@@ -389,7 +369,7 @@ export class BacklogDetailPanel {
   }
 }
 
-function getNonce(): string {
+export function getNonce(): string {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   let text = "";
   for (let i = 0; i < 32; i++) {

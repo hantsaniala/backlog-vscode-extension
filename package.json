@@ -78,7 +78,7 @@
       },
       {
         "command": "backlog.openDashboard",
-        "title": "Open Dashboard (backlog.md)",
+        "title": "Open Dashboard",
         "category": "Backlog"
       }
     ],

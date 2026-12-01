@@ -3,7 +3,8 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { BacklogNode, BacklogTreeProvider } from "./backlogProvider";
-import { BacklogDetailPanel, buildDetailItem, DetailItem } from "./detailPanel";
+import { renderDashboardHtml } from "./dashboard";
+import { BacklogDetailPanel, buildDetailItem, DetailItem, getNonce } from "./detailPanel";
 import { findBacklogRoot, loadBacklog, statusCounts, taskByID } from "./parser";
 import {
   Backlog,
@@ -27,6 +28,7 @@ let treeView: vscode.TreeView<BacklogNode>;
 let statusBar: vscode.StatusBarItem;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let currentRoot: string | null = null;
+let dashboardPanel: vscode.WebviewPanel | undefined;
 
 type BacklogItem = Task | Epic | Sprint;
 
@@ -131,6 +133,7 @@ async function reload(): Promise<void> {
     statusBar.text = `$(checklist) Backlog — Todo ${counts.todo} · In Progress ${counts["in-progress"]} · Done ${counts.done}`;
     statusBar.tooltip = `Backlog at ${found.root}\nClick to open the Backlog view`;
     statusBar.show();
+    renderDashboard();
   } catch (err) {
     treeView.message = `Failed to load .backlog: ${err instanceof Error ? err.message : String(err)}`;
     statusBar.hide();
@@ -342,15 +345,40 @@ async function openDashboard(): Promise<void> {
     );
     return;
   }
-  const dashboard = path.join(currentRoot, "backlog.md");
-  if (!fs.existsSync(dashboard)) {
-    void vscode.window.showInformationMessage(
-      "No backlog.md dashboard found in the .backlog folder."
-    );
+  if (dashboardPanel) {
+    dashboardPanel.reveal();
     return;
   }
-  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(dashboard));
-  await vscode.window.showTextDocument(doc, { preview: true });
+  dashboardPanel = vscode.window.createWebviewPanel(
+    "backlogDashboard",
+    "Backlog: Dashboard",
+    vscode.ViewColumn.Active,
+    { enableScripts: true, localResourceRoots: [] }
+  );
+  dashboardPanel.onDidDispose(() => (dashboardPanel = undefined), null, context.subscriptions);
+  dashboardPanel.webview.onDidReceiveMessage(
+    (message: { type: string; id?: string }) => {
+      if (message.type === "openTask" && message.id) {
+        void vscode.commands.executeCommand("backlog.openDetail", message.id);
+      } else if (message.type === "openMarkdown" && currentRoot) {
+        void vscode.window.showTextDocument(vscode.Uri.file(path.join(currentRoot, "backlog.md")));
+      }
+    },
+    null,
+    context.subscriptions
+  );
+  renderDashboard();
+}
+
+/** Re-render the open dashboard from the latest parse (called on every reload). */
+function renderDashboard(): void {
+  const backlog = treeProvider.getBacklog();
+  if (!dashboardPanel || !backlog || !currentRoot) return;
+  dashboardPanel.webview.html = renderDashboardHtml(backlog, {
+    nonce: getNonce(),
+    cspSource: dashboardPanel.webview.cspSource,
+    hasMarkdown: fs.existsSync(path.join(currentRoot, "backlog.md")),
+  });
 }
 
 export function deactivate(): void {

@@ -11,8 +11,11 @@ network calls. It just reads markdown files with YAML frontmatter.
 ## Features
 
 - **Sidebar view** — tasks grouped by status (Todo, In Progress, Review, On Hold,
-  Done, Cancelled), plus Epics, Sprints, and the `backlog.md` dashboard, mirroring
-  the `backlog` CLI's dashboard.
+  Done, Cancelled), plus Epics, Sprints, and a Dashboard entry.
+- **Live dashboard** — like the `backlog` CLI's dashboard: totals, status /
+  priority / type bar charts, and sprint (story points) and epic (tasks done)
+  progress. It is built from the parsed tasks, so it updates live as `.backlog/`
+  changes. Click a sprint or epic to open it; **Open backlog.md** shows the raw file.
 - **Detail view** — click any task, epic, or sprint to open a read-only panel with
   every parsed field: status, type, priority, severity, assignee, labels,
   components, story points, dates, and dependency relations (`depends_on`,
@@ -115,9 +118,9 @@ Parser behavior mirrors the Go implementation:
   `type: epic` tasks to its flat task list (used for health checks and search);
   this extension keeps epics separate so each item appears exactly once, and
   status counts therefore count real tasks only.
-- `backlog.md` is offered as a one-click open (read-only) instead of being
-  re-rendered by the extension — the dashboard is a generated artifact of the
-  format and the extension never writes to `.backlog/`.
+- The dashboard is computed from the parsed tasks rather than from `backlog.md`,
+  which is a generated artifact that can be stale; the raw file is still one
+  click away. The extension never writes to `.backlog/`.
 
 ## Commands
 
@@ -129,7 +132,7 @@ Parser behavior mirrors the Go implementation:
 | `Backlog: Clear Filters` | Remove the active text, status, and priority filters |
 | `Backlog: Open Detail View` | Open the parsed detail panel for the selected item |
 | `Backlog: Open Task File` | Open the source markdown file for the selected item |
-| `Backlog: Open Dashboard` | Open `.backlog/backlog.md` |
+| `Backlog: Open Dashboard` | Open the live dashboard panel |
 
 The view auto-activates on startup when the workspace contains a `.backlog`
 folder; otherwise it shows an empty-state hint.

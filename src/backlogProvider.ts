@@ -206,7 +206,7 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
         break;
       case "dashboard":
         item.collapsibleState = vscode.TreeItemCollapsibleState.None;
-        item.iconPath = new vscode.ThemeIcon("list-unordered");
+        item.iconPath = new vscode.ThemeIcon("dashboard");
         item.command = {
           command: "backlog.openDashboard",
           title: "Open Dashboard",
@@ -344,8 +344,8 @@ export class BacklogTreeProvider implements vscode.TreeDataProvider<BacklogNode>
     if (!filtering) {
       nodes.push({
         kind: "dashboard",
-        label: "Dashboard (backlog.md)",
-        tooltip: "Open the status-grouped dashboard",
+        label: "Dashboard",
+        tooltip: "Open the live dashboard: totals, status/priority/type breakdown, sprint and epic progress",
       });
     }
 

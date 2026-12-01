@@ -21,6 +21,7 @@ import {
   tasksByStatus,
   validStoryPoints,
 } from "../parser";
+import { renderDashboardHtml } from "../dashboard";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(here, "fixtures", "sample-backlog");
@@ -364,5 +365,29 @@ describe("scores and validation", () => {
   test("fibonacci story points", () => {
     expect(validStoryPoints(5)).toBe(true);
     expect(validStoryPoints(4)).toBe(false);
+  });
+});
+
+describe("dashboard", () => {
+  test("renders totals, bars and progress from the parsed backlog", () => {
+    const html = renderDashboardHtml(loadBacklog(BACKLOG_ROOT), {
+      nonce: "N",
+      cspSource: "csp",
+      hasMarkdown: true,
+    });
+    expect(html).toContain('<span class="stat-num">10</span><span class="muted">Tasks</span>');
+    expect(html).toContain('<span class="stat-num">3</span><span class="muted">Done</span>');
+    expect(html).toContain('data-id="FE-SPRINT-001"');
+    expect(html).toContain('data-id="FE-EPIC-001"');
+    expect(html).toContain('id="open-md"');
+    expect(html).toContain("nonce-N");
+  });
+
+  test("escapes task data and hides the markdown button without backlog.md", () => {
+    const backlog = loadBacklog(BACKLOG_ROOT);
+    backlog.current.config.name = "<script>x</script>";
+    const html = renderDashboardHtml(backlog, { nonce: "N", cspSource: "csp", hasMarkdown: false });
+    expect(html).not.toContain("<script>x</script>");
+    expect(html).not.toContain('id="open-md"');
   });
 });
